@@ -95,6 +95,31 @@ const userSchema = new mongoose.Schema(
     isIdVerified: {
       type: Boolean,
       default: false
+    },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false
+    },
+    twoFactorCodeHash: {
+      type: String,
+      select: false,
+      default: null
+    },
+    twoFactorCodeExpiresAt: {
+      type: Date,
+      select: false,
+      default: null
+    },
+    twoFactorCodePurpose: {
+      type: String,
+      enum: ['enable', 'disable', 'login', null],
+      select: false,
+      default: null
+    },
+    twoFactorCodeAttempts: {
+      type: Number,
+      select: false,
+      default: 0
     }
   },
   {

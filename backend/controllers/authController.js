@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const User = require('../models/User');
 const { sendOtpEmail, sendVerificationOtp } = require('../utils/emailService');
+const { issueLoginChallenge } = require('../services/twoFactor');
 
 // Generate JWT Helper
 const generateToken = (id, role) => {
@@ -196,7 +197,7 @@ const loginUser = async (req, res) => {
 
     // Check for user with field projection optimization
     const user = await User.findOne({ email })
-      .select('fullName email phone role avatar password approvalStatus status isBlocked')
+      .select('fullName email phone role avatar password approvalStatus status isBlocked twoFactorEnabled')
       .maxTimeMS(8000);
     if (!user) {
       console.log(`[Auth] No user found for: ${email}`);
@@ -225,6 +226,15 @@ const loginUser = async (req, res) => {
       });
     }
 
+    if (user.twoFactorEnabled) {
+      const challengeToken = await issueLoginChallenge(user);
+      return res.status(202).json({
+        success: true,
+        requiresTwoFactor: true,
+        challengeToken,
+      });
+    }
+
     // Generate JWT token
     const token = generateToken(user._id, user.role);
 
@@ -240,14 +250,16 @@ const loginUser = async (req, res) => {
         email: user.email,
         phone: user.phone || null,
         role: user.role,
-        avatar: user.avatar || null
+        avatar: user.avatar || null,
+        twoFactorEnabled: user.twoFactorEnabled,
       }
     });
   } catch (error) {
+    console.error('[Auth] loginUser error:', error.message);
     if (!res.headersSent) {
       res.status(500).json({
         success: false,
-        message: error.message
+        message: 'Unable to sign in. Please try again.'
       });
     }
   }

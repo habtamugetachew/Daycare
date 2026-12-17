@@ -4,12 +4,22 @@ const { loginUser, getMe, registerUser, forgotPassword, verifyResetOtp, resetPas
 const { validateId } = require('../controllers/idValidationController');
 const { googleAuth } = require('../controllers/googleAuthController');
 const { protect } = require('../middleware/auth');
+const {
+  requestEnableCode,
+  verifyEnableCode,
+  requestDisableCode,
+  verifyDisableCode,
+  resendLoginCode,
+  verifyLoginCode,
+} = require('../controllers/twoFactorController');
 const avatarUpload = require('../middleware/avatarUpload');
 const idUpload = require('../middleware/idUpload');
 const { updateAvatar, updateMe, changePassword, deleteMe } = require('../controllers/userController');
 
 // Public routes
 router.post('/login',    loginUser);
+router.post('/2fa/login/verify', verifyLoginCode);
+router.post('/2fa/login/resend', resendLoginCode);
 router.post('/register', idUpload.fields([
   { name: 'idFront', maxCount: 1 },
   { name: 'idBack',  maxCount: 1 },
@@ -28,6 +38,10 @@ router.get('/check-phone', checkPhoneAvailability);
 
 // Protected route
 router.get('/me', protect, getMe);
+router.post('/2fa/enable', protect, requestEnableCode);
+router.post('/2fa/enable/verify', protect, verifyEnableCode);
+router.post('/2fa/disable', protect, requestDisableCode);
+router.post('/2fa/disable/verify', protect, verifyDisableCode);
 router.patch('/me', protect, updateMe);
 router.put('/update-profile', protect, updateMe);
 

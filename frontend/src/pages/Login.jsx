@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 const GOOGLE_CLIENT_ID = '436667905909-jocqfvjm8q27n7kskctt1flb35glutv8.apps.googleusercontent.com';
 
 const Login = () => {
-  const { login, googleLogin, user, redirectUser } = useAuth();
+  const { login, googleLogin, verifyTwoFactor, resendTwoFactorCode, user, redirectUser } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -25,6 +25,9 @@ const Login = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorNotice, setTwoFactorNotice] = useState('');
   const [retryCountdown, setRetryCountdown] = useState(null); // kept for UI compat, always null locally
   const googleBtnRef = useRef(null);
 
@@ -62,6 +65,9 @@ const Login = () => {
       const result = await googleLogin(response.credential);
       if (!result.success) {
         setErrorMsg(result.message || 'Google sign-in failed.');
+      } else if (result.requiresTwoFactor) {
+        setTwoFactorChallenge(result.challengeToken);
+        setTwoFactorCode('');
       } else if (result.user) {
         redirectUser(result.user.role);
       }
@@ -160,6 +166,10 @@ const Login = () => {
           : `❌ ${result.message || 'Login failed. Please try again.'}`;
         setErrorMsg(msg);
         setPassword('');
+      } else if (result.requiresTwoFactor) {
+        setTwoFactorChallenge(result.challengeToken);
+        setTwoFactorCode('');
+        setPassword('');
       } else if (result.user) {
         redirectUser(result.user.role);
       }
@@ -170,6 +180,41 @@ const Login = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleVerifyTwoFactor = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setTwoFactorNotice('');
+    if (twoFactorCode.length !== 6) {
+      setErrorMsg('Enter the 6-digit code sent to your email.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const result = await verifyTwoFactor(twoFactorChallenge, twoFactorCode);
+    if (result.success) {
+      redirectUser(result.user.role);
+    } else {
+      setErrorMsg(result.message);
+    }
+    setIsSubmitting(false);
+  };
+
+  const handleResendTwoFactor = async () => {
+    setErrorMsg('');
+    setIsSubmitting(true);
+    const result = await resendTwoFactorCode(twoFactorChallenge);
+    if (result.success) setTwoFactorNotice(result.message);
+    else setErrorMsg(result.message);
+    setIsSubmitting(false);
+  };
+
+  const returnToSignIn = () => {
+    setTwoFactorChallenge('');
+    setTwoFactorCode('');
+    setTwoFactorNotice('');
+    setErrorMsg('');
   };
 
 
@@ -268,6 +313,55 @@ const Login = () => {
             </div>
           )}
 
+          {twoFactorChallenge ? (
+            <form onSubmit={handleVerifyTwoFactor} className="space-y-4">
+              <div className="text-center space-y-2 mb-5">
+                <h2 className="text-lg font-bold" style={{ color: theme === 'dark' ? '#ffffff' : 'var(--text)' }}>
+                  Verify it’s you
+                </h2>
+                <p className="text-sm" style={{ color: theme === 'dark' ? '#a8b8c5' : 'var(--muted)' }}>
+                  Enter the 6-digit security code sent to your email to finish signing in.
+                </p>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, ''))}
+                className="w-full px-4 py-3 border rounded-2xl text-center text-2xl font-bold tracking-[0.5em] focus:outline-none focus:ring-4"
+                style={{
+                  background: theme === 'dark' ? '#0d1e2c' : '#ffffff',
+                  color: theme === 'dark' ? '#F5F7F8' : 'var(--text)',
+                  borderColor: theme === 'dark' ? 'rgba(0,174,181,0.25)' : 'var(--border)',
+                }}
+                placeholder="000000"
+                aria-label="6-digit verification code"
+                required
+              />
+              {twoFactorNotice && (
+                <p className="text-center text-xs font-medium text-teal-600 dark:text-teal-400">
+                  {twoFactorNotice}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={isSubmitting || twoFactorCode.length !== 6}
+                className="w-full py-3.5 text-[15px] font-bold text-white rounded-[2rem] bg-[var(--primary-dark)] disabled:opacity-60"
+              >
+                {isSubmitting ? 'Verifying…' : 'Verify and sign in'}
+              </button>
+              <div className="flex items-center justify-between text-xs">
+                <button type="button" onClick={handleResendTwoFactor} disabled={isSubmitting} className="font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+                  Resend code
+                </button>
+                <button type="button" onClick={returnToSignIn} disabled={isSubmitting} className="font-semibold hover:underline" style={{ color: theme === 'dark' ? '#a8b8c5' : 'var(--muted)' }}>
+                  Back to sign in
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Email Field */}
             <div className="space-y-1.5 text-left">
@@ -424,6 +518,7 @@ const Login = () => {
               ← {t('navHome')}
             </Link>
           </form>
+          )}
         </div>
       </div>
 

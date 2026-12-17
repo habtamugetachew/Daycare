@@ -69,6 +69,14 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post('/auth/login', { email: normalizedEmail, password });
       
       if (res.data.success) {
+        if (res.data.requiresTwoFactor) {
+          return {
+            success: true,
+            requiresTwoFactor: true,
+            challengeToken: res.data.challengeToken,
+          };
+        }
+
         const { token, user: rawUser } = res.data;
         const uid = rawUser._id || rawUser.id;
         const loggedUser = { ...rawUser, _id: uid, id: uid };
@@ -157,6 +165,14 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post('/auth/google', { idToken });
       
       if (res.data.success) {
+        if (res.data.requiresTwoFactor) {
+          return {
+            success: true,
+            requiresTwoFactor: true,
+            challengeToken: res.data.challengeToken,
+          };
+        }
+
         const { token, user: loggedUser } = res.data;
         
         localStorage.setItem('token', token);
@@ -171,6 +187,41 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       const errMsg = error.response?.data?.message || 'Google authentication failed';
       return { success: false, message: errMsg };
+    }
+  };
+
+  const verifyTwoFactor = async (challengeToken, code) => {
+    try {
+      const res = await api.post('/auth/2fa/login/verify', { challengeToken, code });
+      if (!res.data.success) {
+        return { success: false, message: res.data.message || 'Verification failed.' };
+      }
+
+      const { token, user: rawUser } = res.data;
+      const uid = rawUser._id || rawUser.id;
+      const loggedUser = { ...rawUser, _id: uid, id: uid };
+      localStorage.setItem('token', token);
+      localStorage.setItem('role', loggedUser.role);
+      localStorage.setItem('user', JSON.stringify(loggedUser));
+      setUser(loggedUser);
+      return { success: true, user: loggedUser };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Unable to verify the code.',
+      };
+    }
+  };
+
+  const resendTwoFactorCode = async (challengeToken) => {
+    try {
+      const res = await api.post('/auth/2fa/login/resend', { challengeToken });
+      return { success: res.data.success, message: res.data.message };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Unable to resend the code.',
+      };
     }
   };
 
@@ -210,7 +261,10 @@ export const AuthProvider = ({ children }) => {
   const token = localStorage.getItem('token');
 
   return (
-    <AuthContext.Provider value={{ user, setUser, token, loading, login, signup, googleLogin, logout, redirectUser }}>
+    <AuthContext.Provider value={{
+      user, setUser, token, loading, login, signup, googleLogin,
+      verifyTwoFactor, resendTwoFactorCode, logout, redirectUser,
+    }}>
       {children}
     </AuthContext.Provider>
   );

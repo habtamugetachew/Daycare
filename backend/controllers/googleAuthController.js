@@ -1,6 +1,7 @@
 const jwt    = require('jsonwebtoken');
 const User   = require('../models/User');
 const https  = require('https');
+const { issueLoginChallenge } = require('../services/twoFactor');
 
 // ── Verify Google ID token by calling Google's tokeninfo endpoint ─────────────
 // We avoid the google-auth-library package to keep zero extra dependencies.
@@ -74,6 +75,15 @@ const googleAuth = async (req, res) => {
       });
     }
 
+    if (user.twoFactorEnabled) {
+      const challengeToken = await issueLoginChallenge(user);
+      return res.status(202).json({
+        success: true,
+        requiresTwoFactor: true,
+        challengeToken,
+      });
+    }
+
     const token = generateToken(user._id, user.role);
 
     res.status(200).json({
@@ -85,7 +95,8 @@ const googleAuth = async (req, res) => {
         fullName: user.fullName,
         email:    user.email,
         role:     user.role,
-        avatar:   user.avatar
+        avatar:   user.avatar,
+        twoFactorEnabled: user.twoFactorEnabled
       }
     });
   } catch (err) {

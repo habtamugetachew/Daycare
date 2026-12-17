@@ -15,10 +15,13 @@ const protect = async (req, res, next) => {
 
       // Verify token
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (!decoded.id || !decoded.role || decoded.purpose === 'two-factor-login') {
+        return res.status(401).json({ success: false, message: 'Not authorized, token failed' });
+      }
 
       // Get user from database with lean projection (fast, no Mongoose overhead)
       req.user = await User.findById(decoded.id)
-        .select('fullName email phone role avatar approvalStatus status')
+        .select('fullName email phone role avatar approvalStatus status twoFactorEnabled')
         .lean();
       
       if (!req.user) {

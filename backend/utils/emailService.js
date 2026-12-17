@@ -253,4 +253,67 @@ const sendVerificationOtp = async (toEmail, otp) => {
   }
 };
 
-module.exports = { sendOtpEmail, sendVerificationOtp };
+const TWO_FACTOR_EMAIL_COPY = {
+  enable: {
+    subject: 'Enable Two-Factor Authentication — DaycareHQ',
+    title: 'Enable Two-Factor Authentication',
+    body: 'Use the 6-digit security code below to finish turning on Two-Factor Authentication for your DaycareHQ account.',
+  },
+  disable: {
+    subject: 'Disable Two-Factor Authentication — DaycareHQ',
+    title: 'Confirm Disabling Two-Factor Authentication',
+    body: 'Use the 6-digit security code below to confirm disabling Two-Factor Authentication on your DaycareHQ account.',
+  },
+  login: {
+    subject: 'Your DaycareHQ Sign-In Verification Code',
+    title: 'Two-Factor Sign-In Verification',
+    body: 'Use the 6-digit security code below to complete signing in to your DaycareHQ account.',
+  },
+};
+
+const sendTwoFactorOtp = async (toEmail, otp, purpose = 'login') => {
+  const copy = TWO_FACTOR_EMAIL_COPY[purpose] || TWO_FACTOR_EMAIL_COPY.login;
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0"/></head>
+<body style="margin:0;padding:0;background-color:#f0f9f9;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f0f9f9;padding:40px 0;">
+    <tr><td align="center">
+      <table width="520" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.09);">
+        <tr>
+          <td style="background:linear-gradient(135deg,#00898e,#006b70);padding:32px 40px;text-align:center;">
+            <h1 style="margin:0;color:#ffffff;font-size:21px;font-weight:700;">${copy.title}</h1>
+            <p style="margin:8px 0 0;color:rgba(255,255,255,0.8);font-size:13px;">DaycareHQ Security</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:34px 40px;">
+            <p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:1.6;">${copy.body}</p>
+            <div style="text-align:center;margin:24px 0;">
+              <span style="display:inline-block;background:#f0fafa;border:2px dashed #00898e;border-radius:12px;padding:16px 40px;font-size:36px;font-weight:800;letter-spacing:10px;color:#005f63;font-family:'Courier New',monospace;">
+                ${otp}
+              </span>
+            </div>
+            <p style="margin:0;color:#6b7280;font-size:13px;text-align:center;">
+              This code expires in <strong>5 minutes</strong>. Never share it with anyone.
+            </p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+
+  const info = await transporter.sendMail({
+    from: `"DaycareHQ" <${process.env.EMAIL_USER}>`,
+    to: toEmail,
+    subject: copy.subject,
+    text: `${copy.body}\n\nVerification code: ${otp}\n\nThis code expires in 5 minutes.`,
+    html,
+  });
+  console.log(`[Email] 2FA (${purpose}) OTP sent to ${toEmail} — Message ID: ${info.messageId}`);
+};
+
+module.exports = { sendOtpEmail, sendVerificationOtp, sendTwoFactorOtp };

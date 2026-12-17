@@ -54,19 +54,20 @@ function strengthLabel(s) {
 }
 
 // ── 2FA OTP Modal ────────────────────────────────────────────────────────────
-const TwoFAModal = ({ email, onClose, onVerified }) => {
+const TwoFAModal = ({ email, action, onClose, onVerified }) => {
   const [otp, setOtp]         = useState('');
   const [sent, setSent]       = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
+  const actionLabel = action === 'enable' ? 'Enable' : 'Disable';
 
   const sendOtp = async () => {
     setLoading(true); setError('');
     try {
-      await api.post('/auth/send-otp', { email });
+      await api.post(`/auth/2fa/${action}`);
       setSent(true);
     } catch (e) {
-      setError(e.response?.data?.message || 'Failed to send OTP.');
+      setError(e.response?.data?.message || 'Failed to send verification code.');
     } finally { setLoading(false); }
   };
 
@@ -74,8 +75,8 @@ const TwoFAModal = ({ email, onClose, onVerified }) => {
     if (otp.length !== 6) { setError('Enter the 6-digit code.'); return; }
     setLoading(true); setError('');
     try {
-      const res = await api.post('/auth/verify-otp', { email, otp });
-      if (res.data.success) onVerified();
+      const res = await api.post(`/auth/2fa/${action}/verify`, { code: otp });
+      if (res.data.success) onVerified(res.data.twoFactorEnabled);
       else setError('Invalid or expired code.');
     } catch (e) {
       setError(e.response?.data?.message || 'Verification failed.');
@@ -92,8 +93,8 @@ const TwoFAModal = ({ email, onClose, onVerified }) => {
               <Shield className="w-5 h-5 text-teal-600 dark:text-teal-400" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Enable Two-Factor Authentication</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Verify your identity via email OTP</p>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">{actionLabel} Two-Factor Authentication</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Verify your identity via email code</p>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors">
@@ -154,7 +155,7 @@ const TwoFAModal = ({ email, onClose, onVerified }) => {
                 className="flex-1 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {loading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : null}
-                {loading ? 'Verifying…' : 'Verify & Enable'}
+                {loading ? 'Verifying…' : `Verify & ${actionLabel}`}
               </button>
             </div>
           </>
@@ -168,7 +169,7 @@ const TwoFAModal = ({ email, onClose, onVerified }) => {
 const SESSIONS_KEY = 'dismissed_sessions';
 
 const SecuritySettings = () => {
-  const { user, logout } = useAuth();
+  const { user, setUser, logout } = useAuth();
 
   // ── Password state ──
   const [passwords, setPasswords]   = useState({ current: '', new: '', confirm: '' });
@@ -177,8 +178,9 @@ const SecuritySettings = () => {
   const [saving, setSaving]         = useState(false);
 
   // ── 2FA state ──
-  const [twoFaEnabled, setTwoFaEnabled]   = useState(() => localStorage.getItem('2fa_enabled') === 'true');
+  const twoFaEnabled = Boolean(user?.twoFactorEnabled);
   const [show2FAModal, setShow2FAModal]   = useState(false);
+  const [twoFaAction, setTwoFaAction]     = useState('enable');
   const [twoFaStatus, setTwoFaStatus]     = useState(null);
 
   // ── Sessions state ──
@@ -238,20 +240,21 @@ const SecuritySettings = () => {
   };
 
   // ── 2FA handlers ──
-  const handle2FAVerified = () => {
-    setTwoFaEnabled(true);
-    localStorage.setItem('2fa_enabled', 'true');
+  const handle2FAVerified = (enabled) => {
+    const updatedUser = { ...user, twoFactorEnabled: enabled };
+    setUser(updatedUser);
+    localStorage.setItem('user', JSON.stringify(updatedUser));
     setShow2FAModal(false);
-    setTwoFaStatus({ type: 'success', message: 'Two-factor authentication enabled!' });
+    setTwoFaStatus({
+      type: 'success',
+      message: `Two-factor authentication ${enabled ? 'enabled' : 'disabled'}!`,
+    });
     setTimeout(() => setTwoFaStatus(null), 4000);
   };
 
-  const handleDisable2FA = () => {
-    if (!window.confirm('Disable two-factor authentication? Your account will be less secure.')) return;
-    setTwoFaEnabled(false);
-    localStorage.setItem('2fa_enabled', 'false');
-    setTwoFaStatus({ type: 'info', message: 'Two-factor authentication disabled.' });
-    setTimeout(() => setTwoFaStatus(null), 4000);
+  const openTwoFAModal = (action) => {
+    setTwoFaAction(action);
+    setShow2FAModal(true);
   };
 
   return (
@@ -260,6 +263,7 @@ const SecuritySettings = () => {
       {show2FAModal && (
         <TwoFAModal
           email={user?.email || ''}
+          action={twoFaAction}
           onClose={() => setShow2FAModal(false)}
           onVerified={handle2FAVerified}
         />
@@ -396,14 +400,14 @@ const SecuritySettings = () => {
 
             {twoFaEnabled ? (
               <button
-                onClick={handleDisable2FA}
+                onClick={() => openTwoFAModal('disable')}
                 className="px-4 py-2 text-sm font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-900/20 hover:bg-rose-100 dark:hover:bg-rose-900/30 border border-rose-200 dark:border-rose-800 rounded-lg transition-colors"
               >
                 Disable 2FA
               </button>
             ) : (
               <button
-                onClick={() => setShow2FAModal(true)}
+                onClick={() => openTwoFAModal('enable')}
                 className="px-4 py-2 text-sm font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/30 hover:bg-teal-100 dark:hover:bg-teal-900/50 border border-teal-200 dark:border-teal-800 rounded-lg transition-colors"
               >
                 Enable 2FA
