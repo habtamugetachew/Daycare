@@ -19,8 +19,9 @@ const messageSchema = new mongoose.Schema(
     },
     body: {
       type: String,
-      required: [true, 'Message body is required'],
-      trim: true
+      required: false,
+      trim: true,
+      default: ''
     },
     relatedChild: {
       type: mongoose.Schema.Types.ObjectId,
@@ -83,5 +84,8 @@ messageSchema.index({ recipient: 1, createdAt: -1 });
 messageSchema.index({ recipient: 1, priority: 1, isRead: 1 });
 messageSchema.index({ parentMessage: 1, createdAt: -1 });
 messageSchema.index({ sender: 1, parentMessage: 1 });
+// Fast announcement queries: sender + subject prefix filter + sort
+messageSchema.index({ sender: 1, subject: 1, createdAt: -1 });
+messageSchema.index({ broadcastId: 1 });
 
 module.exports = mongoose.model('Message', messageSchema);

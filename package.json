@@ -8,11 +8,8 @@
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend",
     "start": "node --max-old-space-size=380 backend/server.js",
-    "build": "node scripts/build.js",
+    "build": "npm run build --prefix frontend",
     "postinstall": "npm install --prefix backend",
     "install:all": "npm install --prefix backend && npm install --prefix frontend"
-  },
-  "dependencies": {
-    "dotenv": "^18.0.4"
   }
 }

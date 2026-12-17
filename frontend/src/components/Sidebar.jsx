@@ -35,6 +35,7 @@ import {
   Apple,
   Bus,
   MapPin,
+  CalendarDays,
 } from 'lucide-react';
 
 const Sidebar = () => {
@@ -93,10 +94,18 @@ const Sidebar = () => {
     ]},
     { titleKey: 'classroom', icon: Users, roles: ['teacher'], subItems: [
       { labelKey: 'assignedRoom', icon: DoorOpen },
-      { labelKey: 'studentList', icon: GraduationCap },
+      { labelKey: 'childList', icon: GraduationCap, path: '/dashboard/teacher/child-list' },
       { labelKey: 'capacity', icon: Gauge }
     ]},
-    { titleKey: 'attendance', icon: CalendarCheck, path: `/dashboard/${user.role}/attendance`, roles: ['teacher', 'admin'] },
+    { titleKey: 'attendance', icon: CalendarCheck, roles: ['admin'], subItems: [
+      { labelKey: 'childAttendance', icon: Baby, path: '/dashboard/admin/attendance' },
+      { labelKey: 'childcareProviderAttendance', icon: UserCheck, path: '/dashboard/admin/teacher-attendance' },
+      { labelKey: 'attendanceHistory', icon: CalendarDays, path: '/dashboard/admin/attendance-history' }
+    ]},
+    { titleKey: 'attendance', icon: CalendarCheck, roles: ['teacher'], subItems: [
+      { labelKey: 'childAttendance', icon: Baby, path: '/dashboard/teacher/attendance' },
+      { labelKey: 'attendanceHistory', icon: CalendarDays, path: '/dashboard/teacher/attendance-history' }
+    ]},
     { titleKey: 'myChildren', icon: Baby, roles: ['parent'], subItems: [
       { labelKey: 'registerChild', icon: UserPlus, path: '/dashboard/parent/register-child' },
       { labelKey: 'childProfile', icon: Baby, path: '/dashboard/parent/profile-card' },
@@ -114,9 +123,11 @@ const Sidebar = () => {
       { labelKey: 'updateInfo', icon: FileEdit, path: '/dashboard/reception/update-info' },
       { labelKey: 'childIdGenerate', icon: IdCard, path: '/dashboard/reception/child-id-generate' }
     ]},
-    { titleKey: 'providerAttendance', icon: CalendarCheck, path: '/dashboard/reception/teacher-attendance', roles: ['reception'] },
-    { titleKey: 'childAttendance', icon: Baby, path: '/dashboard/reception/child-attendance', roles: ['reception'] },
-    { titleKey: 'registrationUpdates', icon: ClipboardCheck, path: '/dashboard/reception/registration-updates', roles: ['reception'] },
+    { titleKey: 'attendance', icon: CalendarCheck, roles: ['reception'], subItems: [
+      { labelKey: 'childAttendance',    icon: Baby,        path: '/dashboard/reception/child-attendance'      },
+      { labelKey: 'providerAttendance', icon: UserCheck,   path: '/dashboard/reception/teacher-attendance'   },
+      { labelKey: 'attendanceHistory',  icon: CalendarDays, path: '/dashboard/reception/attendance-history'  }
+    ]},,    { titleKey: 'registrationUpdates', icon: ClipboardCheck, path: '/dashboard/reception/registration-updates', roles: ['reception'] },
     { titleKey: 'assignedDuties', icon: ClipboardCheck, roles: ['staff'], subItems: [
       { labelKey: 'viewTasks', icon: ListTodo },
       { labelKey: 'dailyChecklist', icon: ListChecks }
@@ -339,6 +350,7 @@ const Sidebar = () => {
                           <li key={`${label}-${idx}`}>
                             <NavLink
                               to={getSubPath(sub)}
+                              end
                               onClick={handleNavClick}
                               className={({ isActive }) => isActive ? 'active' : ''}
                             >

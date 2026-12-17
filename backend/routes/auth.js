@@ -28,6 +28,30 @@ router.get('/check-phone', checkPhoneAvailability);
 
 // Protected route
 router.get('/me', protect, getMe);
+router.patch('/me', protect, updateMe);
+router.put('/update-profile', protect, updateMe);
+
+// Returns currently online user IDs and lastOnline timestamps for all users
+router.get('/online-users', protect, async (req, res) => {
+  try {
+    const connectedUsers = req.app.get('connectedUsers');
+    const onlineIds = connectedUsers ? [...connectedUsers.keys()] : [];
+    const User = require('../models/User');
+    const users = await User.find({}).select('_id lastOnline updatedAt createdAt').lean().maxTimeMS(5000);
+    const lastSeenMap = {};
+    users.forEach(u => {
+      const ts = u.lastOnline || u.updatedAt || u.createdAt;
+      if (ts) {
+        lastSeenMap[u._id.toString()] = ts;
+      }
+    });
+    return res.json({ success: true, onlineIds, lastSeenMap });
+  } catch (err) {
+    const connectedUsers = req.app.get('connectedUsers');
+    const onlineIds = connectedUsers ? [...connectedUsers.keys()] : [];
+    return res.json({ success: true, onlineIds, lastSeenMap: {} });
+  }
+});
 
 // Upload avatar
 router.post('/avatar', protect, avatarUpload.single('avatar'), updateAvatar);

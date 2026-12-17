@@ -97,14 +97,14 @@ exports.getTodayAttendance = async (req, res) => {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
 
-    // Fetch all teachers from User model
-    const teachers = await User.find({ role: 'teacher' }, 'fullName email role');
+    // Fetch all teachers from User model — .lean() skips Mongoose hydration overhead
+    const teachers = await User.find({ role: 'teacher' }, 'fullName email role createdAt').lean();
 
-    // Fetch today's attendance records using date range to be safe
+    // Fetch today's attendance records in parallel with teacher lookup above
     const records = await TeacherAttendance.find({
       date: { $gte: today, $lt: tomorrow }
     })
-      .populate('teacher', 'fullName email role')
+      .populate('teacher', 'fullName email role createdAt')
       .lean();
 
     // Build a map for quick lookup
@@ -124,7 +124,8 @@ exports.getTodayAttendance = async (req, res) => {
         status: rec?.status || 'absent',
         checkIn: rec?.checkIn || '-',
         checkOut: rec?.checkOut || '-',
-        markedAt: rec?.updatedAt || null
+        markedAt: rec?.updatedAt || null,
+        createdAt: t.createdAt || null
       };
     });
 
@@ -160,5 +161,63 @@ exports.getAttendanceByDate = async (req, res) => {
     res.status(200).json({ success: true, data });
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// @route   GET /api/teacher-attendance/history
+// @desc    Get teacher/nanny attendance history with date range + pagination
+// @access  Private (admin, reception)
+exports.getHistory = async (req, res) => {
+  try {
+    const { startDate, endDate, status, teacherId, page, limit: limitQ } = req.query;
+
+    const query = {};
+
+    // ── Date range ─────────────────────────────────────────────────────────
+    if (startDate || endDate) {
+      query.date = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        query.date.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(0, 0, 0, 0);
+        e.setDate(e.getDate() + 1);
+        query.date.$lt = e;
+      }
+    }
+
+    if (status && status !== 'all') query.status = status;
+    if (teacherId) query.teacher = teacherId;
+
+    // ── Pagination ──────────────────────────────────────────────────────────
+    const pageNum  = Math.max(1, parseInt(page)  || 1);
+    const pageSize = Math.min(200, Math.max(1, parseInt(limitQ) || 10));
+    const skip     = (pageNum - 1) * pageSize;
+
+    const [records, total] = await Promise.all([
+      TeacherAttendance.find(query)
+        .populate('teacher',  'fullName email role avatar')
+        .populate('markedBy', 'fullName')
+        .sort({ date: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .lean(),
+      TeacherAttendance.countDocuments(query)
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: records.length,
+      total,
+      page: pageNum,
+      pages: Math.ceil(total / pageSize),
+      data: records
+    });
+  } catch (error) {
+    console.error('getHistory error:', error);
+    return res.status(500).json({ success: false, message: error.message, data: [] });
   }
 };

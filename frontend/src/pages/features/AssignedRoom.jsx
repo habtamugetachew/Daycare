@@ -17,14 +17,26 @@ const AssignedRoom = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [classroomsRes, childrenRes] = await Promise.all([
-        api.get('/classrooms'),
-        api.get('/children')
-      ]);
-      setClassrooms(classroomsRes.data.data);
-      setUnassignedChildren(childrenRes.data.data.filter(c => !c.classroom));
+      setError('');
+      // Teachers can't call /children directly (403) — use /classrooms/my-classroom
+      // which already includes the enrolled children for their room.
+      if (user?.role === 'teacher') {
+        const classroomsRes = await api.get('/classrooms/my-classroom');
+        const myClassrooms = Array.isArray(classroomsRes.data?.data) ? classroomsRes.data.data : [];
+        setClassrooms(myClassrooms);
+        // Flatten all children from the teacher's classrooms as "enrolled" — no unassigned view
+        setUnassignedChildren([]);
+      } else {
+        const [classroomsRes, childrenRes] = await Promise.all([
+          api.get('/classrooms'),
+          api.get('/children')
+        ]);
+        setClassrooms(classroomsRes.data?.data || []);
+        setUnassignedChildren((childrenRes.data?.data || []).filter(c => !c.classroom));
+      }
     } catch (err) {
-      setError('Failed to load data.');
+      console.error('AssignedRoom fetch error:', err);
+      setError(err.response?.data?.message || 'Failed to load data.');
     } finally {
       setLoading(false);
     }
@@ -32,7 +44,7 @@ const AssignedRoom = () => {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [user?.role]);
 
   const handleAssign = async () => {
     if (!selectedClassroom || selectedChildren.length === 0) {

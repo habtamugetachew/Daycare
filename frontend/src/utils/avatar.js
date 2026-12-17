@@ -16,10 +16,7 @@ export const getAvatarUrl = (avatar) => {
     return trimmed;
   }
 
-  const isLocalHost = typeof window !== 'undefined' && 
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  
-  const defaultBase = isLocalHost ? 'http://localhost:5000' : 'https://daycare-vg2j.onrender.com';
+  const defaultBase = 'http://localhost:5000';
   const rawBase = import.meta.env.VITE_API_BASE_URL || defaultBase;
   const backendBase = rawBase.replace(/\/api\/?$/, '').replace(/\/+$/, '');
   const cleanPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;

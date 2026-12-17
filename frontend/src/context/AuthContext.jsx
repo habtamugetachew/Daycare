@@ -90,7 +90,16 @@ export const AuthProvider = ({ children }) => {
         console.error('Login error:', error);
         const status = error.response?.status;
         const serverMsg = error.response?.data?.message;
-        const errMsg = serverMsg || (status === 401 ? 'Invalid email or password' : 'Unable to sign in. Please try again.');
+        let errMsg = serverMsg;
+        if (!errMsg) {
+          if (status === 401) {
+            errMsg = 'Invalid email or password';
+          } else if (!error.response || error.code === 'ERR_NETWORK' || error.message?.includes('Network Error')) {
+            errMsg = 'Unable to connect to the server. Please check your network connection and try again.';
+          } else {
+            errMsg = 'Unable to sign in. Please try again.';
+          }
+        }
         return { success: false, message: errMsg, status };
     }
   };
@@ -197,8 +206,11 @@ export const AuthProvider = ({ children }) => {
     }
   }, [navigate]);
 
+  // Derive token from localStorage so consumers always have the latest value
+  const token = localStorage.getItem('token');
+
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, login, signup, googleLogin, logout, redirectUser }}>
+    <AuthContext.Provider value={{ user, setUser, token, loading, login, signup, googleLogin, logout, redirectUser }}>
       {children}
     </AuthContext.Provider>
   );

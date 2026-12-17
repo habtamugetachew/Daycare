@@ -5,7 +5,26 @@ const Payment = require('../models/Payment');
 const Appointment = require('../models/Appointment');
 
 const seedAll = async () => {
+  // Run seed with a 30-second timeout — server starts regardless
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Seed timeout after 30s')), 30000)
+  );
   try {
+    await Promise.race([_runSeed(), timeout]);
+  } catch (err) {
+    console.error(`❌ Seeding error: ${err.message}`);
+  }
+};
+
+const _runSeed = async () => {
+  try {
+    // Fast path: if users already exist, database is seeded — skip in 0ms
+    const userCount = await User.estimatedDocumentCount();
+    if (userCount >= 4) {
+      console.log('✨ Database already seeded.');
+      return;
+    }
+
     console.log('🌱 Running database seed checks...');
 
     // ── Users ──────────────────────────────────────────────
@@ -26,11 +45,8 @@ const seedAll = async () => {
       if (!user) {
         user = await User.create(u);
         console.log(`  ✅ Seeded user: ${u.email} (${u.role})`);
-      } else {
-        // Always reset password to seed value so logins always work
-        user.password = u.password;
-        await user.save();
       }
+      // Skip password reset on existing users — avoids slow bcrypt on every boot
       createdUsers[u.email] = user;
     }
 

@@ -14,17 +14,19 @@ const CapacityManagement = () => {
   const fetchClassrooms = async () => {
     try {
       setLoading(true);
+      setError('');
       // If the user is a teacher/nanny, return only their assigned classrooms
       if (user?.role === 'teacher') {
         const res = await api.get('/classrooms/my-classroom');
-        // `data` is now an array of classrooms
-        setClassrooms(Array.isArray(res.data.data) ? res.data.data : []);
+        const list = Array.isArray(res.data?.data) ? res.data.data : [];
+        setClassrooms(list);
       } else {
         const res = await api.get('/classrooms');
-        setClassrooms(res.data.data);
+        setClassrooms(Array.isArray(res.data?.data) ? res.data.data : []);
       }
     } catch (err) {
-      setError('Failed to load classroom data.');
+      console.error('Error loading classrooms in CapacityManagement:', err);
+      setError(err.response?.data?.message || 'Failed to load classroom data.');
     } finally {
       setLoading(false);
     }
@@ -32,10 +34,11 @@ const CapacityManagement = () => {
 
   useEffect(() => {
     fetchClassrooms();
-  }, []);
+  }, [user?.role]);
 
   const handleUpdateCapacity = async (classroomId, newCapacity) => {
     try {
+      setError('');
       await api.put(`/classrooms/${classroomId}`, { capacity: newCapacity });
       setSuccess('Capacity updated successfully!');
       fetchClassrooms();
@@ -62,7 +65,18 @@ const CapacityManagement = () => {
       </div>
 
       {/* Alerts */}
-      {error && <div className="bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl p-4 text-sm">{error}</div>}
+      {error && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl p-4 text-sm flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            onClick={fetchClassrooms}
+            className="px-3 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+          >
+            <i className="bx bx-refresh text-sm" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
       {success && <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-xl p-4 text-sm">✅ {success}</div>}
 
       {/* Overall Stats */}

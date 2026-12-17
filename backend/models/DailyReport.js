@@ -81,5 +81,9 @@ const dailyReportSchema = new mongoose.Schema(
 
 // Unique: one report per child per day
 dailyReportSchema.index({ child: 1, date: 1 }, { unique: true });
+// Fast classroom+date queries (teacher dashboard, report listing)
+dailyReportSchema.index({ classroom: 1, date: -1 });
+// Fast parent queries by child sorted by date
+dailyReportSchema.index({ child: 1, date: -1 });
 
 module.exports = mongoose.model('DailyReport', dailyReportSchema);

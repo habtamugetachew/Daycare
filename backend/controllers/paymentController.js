@@ -488,4 +488,74 @@ const chapaVerifyFallback = async (req, res) => {
   }
 };
 
-module.exports = { getPayments, getPayment, createPayment, markAsPaid, parentPay, updatePayment, deletePayment, checkOverdue, chapaInitialize, chapaVerify, generateTestInvoice, chapaWebhook, chapaVerifyFallback };
+// @desc    Dashboard summary — aggregated stats + last 10 records (fast, no full scan)
+// @route   GET /api/payments/summary
+// @access  Private (all roles)
+const getPaymentSummary = async (req, res) => {
+  try {
+    const { role, _id: userId } = req.user;
+
+    // Build a scope filter so each role only sees their own data
+    let scopeFilter = {};
+    if (role === 'parent') {
+      // Use { parent: 1 } standalone index for fastest lookup
+      scopeFilter = { parent: userId };
+    } else if (role === 'teacher') {
+      const Classroom = require('../models/Classroom');
+      const classroom = await Classroom.findOne({ teacher: userId })
+        .select('children')
+        .lean();
+      const childIds = classroom?.children || [];
+      // If teacher has no classroom yet, return empty stats immediately
+      if (childIds.length === 0) {
+        return res.status(200).json({
+          success: true,
+          stats: { totalPaid: 0, totalPending: 0, totalOverdue: 0 },
+          data: []
+        });
+      }
+      scopeFilter = { child: { $in: childIds } };
+    }
+    // admin / staff / reception see everything — scopeFilter stays {}
+
+    // Run stats aggregation and recent records fetch in parallel
+    const [aggResult, recent] = await Promise.all([
+      Payment.aggregate([
+        { $match: scopeFilter },
+        {
+          $group: {
+            _id: '$status',
+            total: { $sum: '$amount' },
+            count: { $sum: 1 },
+          },
+        },
+      ]).option({ maxTimeMS: 8000 }),
+
+      Payment.find(scopeFilter)
+        .select('invoiceNumber type amount status dueDate paidDate parent child')
+        .populate('parent', 'fullName')
+        .populate('child', 'firstName lastName')
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean()
+        .maxTimeMS(8000),
+    ]);
+
+    // Map aggregation result into a flat stats object
+    const stats = { totalPaid: 0, totalPending: 0, totalOverdue: 0 };
+    aggResult.forEach(({ _id, total }) => {
+      if (_id === 'paid')    stats.totalPaid    = total;
+      if (_id === 'pending') stats.totalPending = total;
+      if (_id === 'overdue') stats.totalOverdue = total;
+    });
+
+    res.status(200).json({ success: true, stats, data: recent });
+  } catch (error) {
+    console.error('getPaymentSummary error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+module.exports = { getPayments, getPayment, getPaymentSummary, createPayment, markAsPaid, parentPay, updatePayment, deletePayment, checkOverdue, chapaInitialize, chapaVerify, generateTestInvoice, chapaWebhook, chapaVerifyFallback };
+
+

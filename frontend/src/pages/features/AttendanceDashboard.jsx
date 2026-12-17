@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import AttendanceTracker from './AttendanceTracker';
 import AdminTeacherAttendance from './AdminTeacherAttendance';
 import { useLanguage } from '../../context/useLanguage';
@@ -20,9 +21,37 @@ const BADGE = {
 /* ════════════════════════════════════════════════════════════
    COMPONENT
 ════════════════════════════════════════════════════════════ */
-const AttendanceDashboard = () => {
-  const [activeTab, setActiveTab] = useState('child');
+const AttendanceDashboard = ({ initialTab = 'child' }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const isTeacherRoute = location.pathname.includes('teacher-attendance') ||
+    location.pathname.includes('nanny-attendance') ||
+    location.pathname.includes('provider-attendance');
+
+  const [activeTab, setActiveTab] = useState(isTeacherRoute ? 'teacher' : (initialTab || 'child'));
   const { t } = useLanguage();
+
+  useEffect(() => {
+    if (
+      location.pathname.includes('teacher-attendance') ||
+      location.pathname.includes('nanny-attendance') ||
+      location.pathname.includes('provider-attendance')
+    ) {
+      setActiveTab('teacher');
+    } else if (location.pathname.includes('attendance')) {
+      setActiveTab('child');
+    }
+  }, [location.pathname]);
+
+  const handleTabClick = (tabId) => {
+    setActiveTab(tabId);
+    if (tabId === 'teacher') {
+      navigate('/dashboard/admin/teacher-attendance');
+    } else {
+      navigate('/dashboard/admin/attendance');
+    }
+  };
 
   const TABS = [
     {
@@ -34,7 +63,7 @@ const AttendanceDashboard = () => {
     },
     {
       id: 'teacher',
-      label: t('providerAttendance', 'Provider Attendance'),
+      label: t('childcareProviderAttendance', 'Nanny Attendance'),
       subtitle: t('providerAttendanceSub', 'Monitor Nanny presence synced from reception'),
       icon: 'bx-user-check',
       badge: { text: t('live', 'Live'), color: 'cyan' },
@@ -45,18 +74,24 @@ const AttendanceDashboard = () => {
     <div className="space-y-6">
 
       {/* ── Page heading ──────────────────────────────────── */}
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#00ADB5] mb-1">
-          {t('adminPortalAttendance', 'Admin Portal · Attendance')}
-        </p>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-white leading-tight">
-          {t('attendanceDashboardTitle', 'Attendance Dashboard')}
-        </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          {new Date().toLocaleDateString('en-US', {
-            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-          })}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#00ADB5] mb-1">
+            {t('adminPortalAttendance', 'Admin Portal · Attendance')}
+          </p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-white leading-tight">
+            {t('attendanceDashboardTitle', 'Attendance Dashboard')}
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {new Date().toLocaleDateString('en-US', {
+              weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+            })}
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold border border-slate-200 dark:border-slate-700">
+          <i className="bx bx-show text-sm text-[#00ADB5]" />
+          <span>{t('viewOnlyAttendance', 'View Only')}</span>
+        </div>
       </div>
 
       {/* ── Tab switcher ──────────────────────────────────── */}
@@ -68,7 +103,7 @@ const AttendanceDashboard = () => {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleTabClick(tab.id)}
               role="tab"
               aria-selected={isActive}
               className={`

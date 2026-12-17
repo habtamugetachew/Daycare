@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/useLanguage';
 import { useIdScanner } from '../hooks/useIdScanner';
@@ -623,7 +623,8 @@ const Register = () => {
           size: 'large',
           text: 'signup_with',
           shape: 'rectangular',
-          width: 320,
+          width: 400,
+          logo_alignment: 'center',
         });
       } else {
         setTimeout(tryRender, 300);
@@ -640,7 +641,7 @@ const Register = () => {
     }
     setIsGoogleLoading(true);
     // Click the hidden Google-rendered button â€” opens Google's real account chooser popup
-    const btn = googleBtnRef.current?.querySelector('div[role="button"], button');
+    const btn = googleBtnRef.current?.querySelector('div[role="button"], iframe, button');
     if (btn) {
       btn.click();
     } else {
@@ -772,8 +773,24 @@ const Register = () => {
               marginRight: '-40px', /* Pull it exactly under the right panel */
             }}>
 
-            <div className="w-[100px] h-[100px] mx-auto mb-6 rounded-[24px] overflow-hidden border border-teal-500/20 shadow-[0_10px_30px_rgba(0,0,0,0.5)] relative z-10" style={{ background: isDark ? '#0a1d24' : '#ffffff' }}>
-              <img src="/assets/optimized/icon.webp" alt="DaycareHQ" className="w-full h-full object-contain p-2" />
+            <div className="mx-auto mb-6 relative z-10"
+              style={{
+                width: '100px',
+                height: '100px',
+                background: '#ffffff',
+                borderRadius: '22px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '10px',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.5), 0 4px 16px rgba(0,0,0,0.28)',
+                flexShrink: 0,
+              }}>
+              <img
+                src="/assets/optimized/mint-logo.webp"
+                alt="MiNT Daycare Logo"
+                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', borderRadius: '6px' }}
+              />
             </div>
 
             <h1 className="font-black text-[28px] leading-[1.3] mb-4 relative z-10" style={{ color: colors.leftText }}>
@@ -1024,12 +1041,13 @@ const Register = () => {
                 <div className="flex-1 h-[1px]" style={{ background: colors.divider }} />
               </div>
 
-              {/* Google Button with transparent GIS overlay */}
-              <div className="relative w-full overflow-hidden rounded-[12px]">
+              {/* Google Button — GIS renders real button into transparent overlay */}
+              <div className="relative w-full overflow-hidden rounded-[12px]" style={{ minHeight: '44px' }}>
+                {/* Google's real button rendered here — transparent overlay on top of custom styled button */}
                 <div
                   ref={googleBtnRef}
-                  className="absolute inset-0 z-10 flex items-center justify-center opacity-[0.0001] cursor-pointer overflow-hidden"
-                  style={{ transform: 'scale(1.2)' }}
+                  className="absolute inset-0 z-10 overflow-hidden"
+                  style={{ opacity: 0.0001, cursor: 'pointer' }}
                 />
                 <button type="button" onClick={handleGoogleLogin} disabled={isGoogleLoading}
                   className={`w-full py-2.5 text-[11px] font-bold rounded-[12px] flex items-center justify-center gap-2 transition ${isDark ? 'hover:bg-[#112328]' : 'hover:bg-gray-50'}`}
@@ -1056,7 +1074,7 @@ const Register = () => {
               </button>
 
               {/* Home Link */}
-              <Link to="/" className="flex items-center justify-center gap-1 text-[10px] font-medium hover:underline" style={{ color: colors.textMuted }}>
+              <Link to="/" className="flex items-center justify-center gap-1 text-[13px] font-semibold hover:underline mt-2" style={{ color: 'var(--primary-light)' }}>
                 ← {t('navHome')}
               </Link>
 
@@ -1064,8 +1082,7 @@ const Register = () => {
           </div>
         </div>
 
-        {/* Hidden Google button ref */}
-        <div ref={googleBtnRef} style={{ position: 'absolute', left: '-9999px', top: 0, width: '320px' }} aria-hidden="true" />
+        {/* Google button is rendered into the overlay div above — no separate hidden div needed */}
 
         {/* Scan Method Modal */}
         {showOptionsModal && (
@@ -1143,7 +1160,7 @@ const Register = () => {
             <div className="w-full px-8 py-6 flex justify-between items-center z-50">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center p-1.5 border border-white/20">
-                  <img src="/assets/optimized/icon.webp" alt="logo" className="w-full h-full object-contain" />
+                  <img src="/assets/optimized/mint-logo.webp" alt="MiNT logo" className="w-full h-full object-contain" />
                 </div>
                 <span className="text-white font-bold text-xl tracking-tight">DaycareHQ</span>
               </div>

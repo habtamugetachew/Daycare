@@ -12,23 +12,63 @@ const getNotifications = async (req, res) => {
     const role = req.user.role;
     const notifications = [];
 
-    // ── 1. Unread Messages (regular + child approval) ──────────
-    const unreadMessages = await Message.find({
-      recipient: userId,
-      isRead: false
-    })
-      .populate('sender', 'fullName role')
-      .populate('relatedChild', 'firstName lastName')
-      .sort({ createdAt: -1 })
-      .limit(15);
+    // ── Build queries ────────────────────────────────────────────
+    const in48h = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    const apptQuery = {
+      scheduledAt: { $gte: new Date(), $lte: in48h },
+      status: { $in: ['pending', 'confirmed'] }
+    };
+    if (!['admin', 'reception'].includes(role)) {
+      apptQuery.$or = [{ requestedBy: userId }, { withUser: userId }];
+    }
 
+    // ── Fire all DB queries in parallel ─────────────────────────
+    const needsPayments = ['parent', 'admin', 'staff'].includes(role);
+    const Child = require('../models/Child');
+
+    const [unreadMessages, upcomingAppts, myChildren] = await Promise.all([
+      Message.find({ recipient: userId, isRead: false })
+        .populate('sender', 'fullName role')
+        .populate('relatedChild', 'firstName lastName')
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean()
+        .maxTimeMS(5000),
+
+      Appointment.find(apptQuery)
+        .populate('requestedBy', 'fullName')
+        .sort({ scheduledAt: 1 })
+        .limit(5)
+        .lean()
+        .maxTimeMS(5000),
+
+      // Only fetch children if we'll need payment filtering for parents
+      (needsPayments && role === 'parent')
+        ? Child.find({ parents: userId }).select('_id').lean().maxTimeMS(5000)
+        : Promise.resolve(null),
+    ]);
+
+    // Now fetch payments (needs childIds from above if parent)
+    let pendingPayments = [];
+    if (needsPayments) {
+      const paymentQuery = { status: { $in: ['pending', 'overdue'] } };
+      if (role === 'parent' && myChildren) {
+        paymentQuery.child = { $in: myChildren.map(c => c._id) };
+      }
+      pendingPayments = await Payment.find(paymentQuery)
+        .populate('child', 'firstName lastName')
+        .sort({ dueDate: 1 })
+        .limit(5)
+        .lean()
+        .maxTimeMS(5000);
+    }
+
+    // ── 1. Unread Messages ───────────────────────────────────────
     unreadMessages.forEach(msg => {
-      // Detect child approval/disapproval notification
       const isChildApproval = msg.broadcastId && msg.broadcastId.startsWith('child_approval_');
       const bodyText = msg.body || '';
       const isDisapproval = isChildApproval && bodyText.includes('DISAPPROVED');
 
-      // Extract admin reason from disapproval body: "Reason: <reason>"
       let adminReason = null;
       if (isDisapproval) {
         const match = bodyText.match(/Reason:\s*(.+)$/);
@@ -48,7 +88,7 @@ const getNotifications = async (req, res) => {
         body: isDisapproval
           ? bodyText.replace(/\s*Reason:.*$/, '').trim()
           : bodyText.substring(0, 80),
-        adminReason: adminReason,
+        adminReason,
         isDisapproval,
         childName: msg.relatedChild
           ? `${msg.relatedChild.firstName} ${msg.relatedChild.lastName}`
@@ -61,21 +101,7 @@ const getNotifications = async (req, res) => {
       });
     });
 
-    // ── 2. Upcoming Appointments (within 48 hours) ───────────────
-    const in48h = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    const apptQuery = {
-      scheduledAt: { $gte: new Date(), $lte: in48h },
-      status: { $in: ['pending', 'confirmed'] }
-    };
-    if (!['admin', 'reception'].includes(role)) {
-      apptQuery.$or = [{ requestedBy: userId }, { withUser: userId }];
-    }
-
-    const upcomingAppts = await Appointment.find(apptQuery)
-      .populate('requestedBy', 'fullName')
-      .sort({ scheduledAt: 1 })
-      .limit(5);
-
+    // ── 2. Upcoming Appointments ─────────────────────────────────
     upcomingAppts.forEach(appt => {
       const diffMs = new Date(appt.scheduledAt) - Date.now();
       const diffHrs = Math.round(diffMs / (1000 * 60 * 60));
@@ -97,40 +123,24 @@ const getNotifications = async (req, res) => {
       });
     });
 
-    // ── 3. Pending / Overdue Payments (parents & admin & staff) ─
-    if (['parent', 'admin', 'staff'].includes(role)) {
-      const paymentQuery = { status: { $in: ['pending', 'overdue'] } };
-      // Parents only see their own children's invoices
-      if (role === 'parent') {
-        const Child = require('../models/Child');
-        const myChildren = await Child.find({ parent: userId }).select('_id');
-        const childIds = myChildren.map(c => c._id);
-        paymentQuery.child = { $in: childIds };
-      }
-
-      const pendingPayments = await Payment.find(paymentQuery)
-        .populate('child', 'firstName lastName')
-        .sort({ dueDate: 1 })
-        .limit(5);
-
-      pendingPayments.forEach(pmt => {
-        const isOverdue = pmt.status === 'overdue';
-        notifications.push({
-          id: `pay_${pmt._id}`,
-          type: 'payment',
-          icon: isOverdue ? 'bx-error-circle' : 'bx-receipt',
-          color: isOverdue ? 'rose' : 'amber',
-          title: isOverdue
-            ? `Overdue invoice — ${pmt.child?.firstName || 'Child'}`
-            : `Payment due — ${pmt.child?.firstName || 'Child'}`,
-          body: `ETB ${pmt.amount} · ${pmt.invoiceNumber || pmt.type}`,
-          time: pmt.dueDate || pmt.createdAt,
-          read: false,
-          refId: pmt._id,
-          priority: isOverdue ? 'high' : 'normal'
-        });
+    // ── 3. Pending / Overdue Payments ────────────────────────────
+    pendingPayments.forEach(pmt => {
+      const isOverdue = pmt.status === 'overdue';
+      notifications.push({
+        id: `pay_${pmt._id}`,
+        type: 'payment',
+        icon: isOverdue ? 'bx-error-circle' : 'bx-receipt',
+        color: isOverdue ? 'rose' : 'amber',
+        title: isOverdue
+          ? `Overdue invoice — ${pmt.child?.firstName || 'Child'}`
+          : `Payment due — ${pmt.child?.firstName || 'Child'}`,
+        body: `ETB ${pmt.amount} · ${pmt.invoiceNumber || pmt.type}`,
+        time: pmt.dueDate || pmt.createdAt,
+        read: false,
+        refId: pmt._id,
+        priority: isOverdue ? 'high' : 'normal'
       });
-    }
+    });
 
     // ── Sort: high priority first, then newest ───────────────────
     notifications.sort((a, b) => {
@@ -148,7 +158,9 @@ const getNotifications = async (req, res) => {
     });
   } catch (error) {
     console.error('Notification fetch error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
   }
 };
 

@@ -7,25 +7,36 @@ const Classroom = require('../models/Classroom');
 // @access  Private
 const getAttendance = async (req, res) => {
   try {
-    const { date, classroomId, childId } = req.query;
+    const { date, startDate, endDate, classroomId, childId, status, page, limit: limitQ } = req.query;
 
     let query = {};
 
-    // Filter by date
-    if (date) {
+    // ── Date filtering ────────────────────────────────────────────────────────
+    if (startDate || endDate) {
+      query.date = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        query.date.$gte = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        query.date.$lt = new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1);
+      }
+    } else if (date) {
       const d = new Date(date);
       const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-      const endOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      const endOfDay   = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
       query.date = { $gte: startOfDay, $lt: endOfDay };
     }
 
-    if (classroomId) query.classroom = classroomId;
-    if (childId) query.child = childId;
+    if (classroomId && classroomId !== 'all') query.classroom = classroomId;
+    if (childId)  query.child  = childId;
+    if (status && status !== 'all') query.status = status;
 
-    // Teachers see only their classroom
+    // Teachers see only their assigned classrooms
     if (req.user.role === 'teacher') {
-      const classroom = await Classroom.findOne({ teacher: req.user._id });
-      if (classroom) query.classroom = classroom._id;
+      const classrooms = await Classroom.find({ teacher: req.user._id }).select('_id').lean();
+      query.classroom = { $in: classrooms.map(c => c._id) };
     }
 
     // Parents see only their children
@@ -34,17 +45,33 @@ const getAttendance = async (req, res) => {
       query.child = { $in: children.map(c => c._id) };
     }
 
-    const records = await Attendance.find(query)
-      .populate('child', 'firstName lastName')
-      .populate('classroom', 'name')
-      .populate('checkIn.recordedBy', 'fullName')
-      .populate('checkOut.recordedBy', 'fullName')
-      .sort({ date: -1 })
-      .limit(100)
-      .lean()
-      .maxTimeMS(5000);
+    // ── Pagination ────────────────────────────────────────────────────────────
+    const pageNum  = Math.max(1, parseInt(page)  || 1);
+    const pageSize = Math.min(200, Math.max(1, parseInt(limitQ) || 10));
+    const skip     = (pageNum - 1) * pageSize;
 
-    return res.status(200).json({ success: true, count: records.length, data: records });
+    const [records, total] = await Promise.all([
+      Attendance.find(query)
+        .populate('child', 'firstName lastName dateOfBirth')
+        .populate('classroom', 'name')
+        .populate('checkIn.recordedBy', 'fullName')
+        .populate('checkOut.recordedBy', 'fullName')
+        .sort({ date: -1, 'child.firstName': 1 })
+        .skip(skip)
+        .limit(pageSize)
+        .lean()
+        .maxTimeMS(8000),
+      Attendance.countDocuments(query).maxTimeMS(5000)
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: records.length,
+      total,
+      page: pageNum,
+      pages: Math.ceil(total / pageSize),
+      data: records
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message, data: [] });
   }
@@ -63,7 +90,14 @@ const getTodayAttendance = async (req, res) => {
 
     if (req.user?.role === 'teacher') {
       const classroom = await Classroom.findOne({ teacher: req.user._id }).select('_id').lean().maxTimeMS(5000);
-      classroomId = classroom ? classroom._id : null;
+      // If teacher has no classroom yet, return empty attendance immediately
+      if (!classroom) {
+        return res.status(200).json({
+          success: true,
+          data: { records: [], absentChildren: [], summary: { present: 0, absent: 0, late: 0, sick: 0, permission: 0 } }
+        });
+      }
+      classroomId = classroom._id;
     }
 
     const query = {
@@ -81,7 +115,7 @@ const getTodayAttendance = async (req, res) => {
 
     const records = await Attendance.find(query)
       .select('child classroom date checkIn checkOut status notes napStart napEnd napQuality')
-      .populate('child', 'firstName lastName')
+      .populate('child', 'firstName lastName dateOfBirth createdAt enrollmentDate')
       .populate('classroom', 'name')
       .lean()
       .maxTimeMS(5000);
@@ -89,13 +123,18 @@ const getTodayAttendance = async (req, res) => {
     // Get children in scope to calculate absent ones
     let allChildren = [];
     if (classroomId) {
-      allChildren = await Child.find({ classroom: classroomId, status: 'active' })
-        .select('firstName lastName')
+      allChildren = await Child.find({ classroom: classroomId, status: { $in: ['active', 'approved'] } })
+        .select('firstName lastName dateOfBirth createdAt enrollmentDate classroom')
         .lean()
         .maxTimeMS(5000);
     } else if (req.user?.role === 'parent') {
       allChildren = await Child.find({ parent: req.user._id, status: 'active' })
-        .select('firstName lastName')
+        .select('firstName lastName dateOfBirth createdAt enrollmentDate classroom')
+        .lean()
+        .maxTimeMS(5000);
+    } else {
+      allChildren = await Child.find({ status: 'active' })
+        .select('firstName lastName dateOfBirth createdAt enrollmentDate classroom')
         .lean()
         .maxTimeMS(5000);
     }
@@ -116,9 +155,10 @@ const getTodayAttendance = async (req, res) => {
         absentChildren,
         summary: {
           present: records.filter(r => r.status === 'present').length,
-          absent: absentChildren.length,
+          absent: absentChildren.length + records.filter(r => r.status === 'absent').length,
           late: records.filter(r => r.status === 'late').length,
-          sick: records.filter(r => r.status === 'sick').length
+          sick: records.filter(r => r.status === 'sick').length,
+          permission: records.filter(r => ['permission', 'authorized-absence', 'excused'].includes(r.status)).length
         }
       }
     });
@@ -130,7 +170,7 @@ const getTodayAttendance = async (req, res) => {
       data: {
         records: [],
         absentChildren: [],
-        summary: { present: 0, absent: 0, late: 0, sick: 0 }
+        summary: { present: 0, absent: 0, late: 0, sick: 0, permission: 0 }
       }
     });
   }

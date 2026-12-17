@@ -61,6 +61,15 @@ const paymentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// ── Indexes ────────────────────────────────────────────────
+// Speeds up: countDocuments by status, payment list by parent,
+// overdue checks by dueDate, and the dashboard summary aggregation.
+paymentSchema.index({ status: 1 });
+paymentSchema.index({ parent: 1 });
+paymentSchema.index({ parent: 1, status: 1 });
+paymentSchema.index({ dueDate: 1, status: 1 });
+paymentSchema.index({ createdAt: -1 });
+
 // Auto-generate invoice number before saving
 paymentSchema.pre('save', async function (next) {
   if (!this.invoiceNumber) {

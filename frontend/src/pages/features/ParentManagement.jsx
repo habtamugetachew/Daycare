@@ -35,10 +35,11 @@ const ParentManagement = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
+      setError('');
       const parentsRes = await api.get('/staff/parents');
-      setParents(parentsRes.data.data);
+      setParents(parentsRes.data.data || []);
     } catch (err) {
-      setError('Failed to load data.');
+      setError(err.response?.data?.message || 'Failed to load data. Please refresh the page.');
     } finally {
       setLoading(false);
     }
@@ -58,6 +59,20 @@ const ParentManagement = () => {
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError('Delete failed. Please try again.');
+      setTimeout(() => setError(''), 3000);
+    }
+  };
+
+  const handleBlock = async (parentId, currentlyBlocked) => {
+    try {
+      const res = await api.put(`/staff/parents/${parentId}/block`);
+      setParents(prev => prev.map(p =>
+        p._id === parentId ? { ...p, isBlocked: res.data.data.isBlocked } : p
+      ));
+      setSuccess(currentlyBlocked ? 'Parent unblocked successfully.' : 'Parent blocked successfully.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Action failed. Please try again.');
       setTimeout(() => setError(''), 3000);
     }
   };
@@ -155,14 +170,14 @@ const ParentManagement = () => {
                 <i className="bx bx-trash text-2xl text-rose-500" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Delete Parent</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Are you sure you want to delete this parent account?</p>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">{t('deleteParentTitle', 'Delete Parent')}</h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{t('deleteParentDesc', 'Are you sure you want to delete this parent account?')}</p>
               </div>
             </div>
 
             {/* Warning */}
             <div className="px-6 pb-3">
-              <p className="text-xs font-semibold text-rose-500">This action cannot be undone.</p>
+              <p className="text-xs font-semibold text-rose-500">{t('cannotBeUndone', 'This action cannot be undone.')}</p>
             </div>
 
             {/* Checkbox */}
@@ -174,7 +189,7 @@ const ParentManagement = () => {
                 >
                   {deleteForEveryone && <i className="bx bx-check text-white text-sm" />}
                 </div>
-                <span className="text-sm text-slate-700 dark:text-slate-300">Also delete all children records</span>
+                <span className="text-sm text-slate-700 dark:text-slate-300">{t('alsoDeleteChildren', 'Also delete all children records')}</span>
               </label>
             </div>
 
@@ -195,7 +210,7 @@ const ParentManagement = () => {
                 onClick={handleDelete}
                 className="px-5 py-2 rounded-lg text-sm font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
               >
-                Delete
+                {t('deleteParent', 'Delete')}
               </button>
             </div>
           </div>
@@ -260,11 +275,33 @@ const ParentManagement = () => {
                     {p.approvalNote && (
                       <p className="text-xs text-slate-400 mt-1 italic">"{rv(p.approvalNote)}"</p>
                     )}
+                    {p.isBlocked && (
+                      <span className="inline-block mt-1 ml-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-500 border border-orange-500/20">
+                        {t('blockedBadge', '🚫 Blocked')}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex gap-2 flex-shrink-0">
-                  <button onClick={() => setDeleteTarget(p._id)} className="p-1.5 text-slate-400 hover:text-rose-400 bg-slate-100 dark:bg-[#0d1520] rounded-lg transition-colors">
-                    <i className="bx bx-trash text-lg" />
+                  {/* Block / Unblock button */}
+                  <button
+                    onClick={() => handleBlock(p._id, p.isBlocked)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      p.isBlocked
+                        ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30'
+                        : 'bg-slate-100 dark:bg-[#0d1520] text-slate-500 dark:text-slate-400 hover:bg-orange-50 hover:text-orange-500 dark:hover:text-orange-400 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <i className={`bx ${p.isBlocked ? 'bx-lock-open-alt' : 'bx-block'} text-base`} />
+                    {p.isBlocked ? t('unblockParent', 'Unblock') : t('blockParent', 'Block')}
+                  </button>
+                  {/* Delete button */}
+                  <button
+                    onClick={() => setDeleteTarget(p._id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-[#0d1520] text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 transition-colors"
+                  >
+                    <i className="bx bx-trash text-base" />
+                    {t('deleteParent', 'Delete')}
                   </button>
                 </div>
               </div>

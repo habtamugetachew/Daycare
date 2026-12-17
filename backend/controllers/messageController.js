@@ -8,10 +8,11 @@ const crypto = require('crypto');
 const getInbox = async (req, res) => {
   try {
     const messages = await Message.find({ recipient: req.user._id, parentMessage: null })
-      .populate('sender', 'fullName role avatar')
-      .populate('recipient', 'fullName role avatar')
+      .populate('sender', 'fullName role avatar lastOnline updatedAt')
+      .populate('recipient', 'fullName role avatar lastOnline updatedAt')
       .populate('relatedChild', 'firstName lastName')
       .sort({ updatedAt: -1 })
+      .limit(100)
       .lean()
       .maxTimeMS(5000);
 
@@ -55,10 +56,11 @@ const getInbox = async (req, res) => {
 const getSent = async (req, res) => {
   try {
     const messages = await Message.find({ sender: req.user._id, parentMessage: null })
-      .populate('sender', 'fullName role avatar')
-      .populate('recipient', 'fullName role avatar')
+      .populate('sender', 'fullName role avatar lastOnline updatedAt')
+      .populate('recipient', 'fullName role avatar lastOnline updatedAt')
       .populate('relatedChild', 'firstName lastName')
       .sort({ updatedAt: -1 })
+      .limit(100)
       .lean()
       .maxTimeMS(5000);
 
@@ -101,8 +103,8 @@ const getSent = async (req, res) => {
 const getThread = async (req, res) => {
   try {
     const parent = await Message.findById(req.params.id)
-      .populate('sender', 'fullName role avatar')
-      .populate('recipient', 'fullName role avatar')
+      .populate('sender', 'fullName role avatar lastOnline updatedAt')
+      .populate('recipient', 'fullName role avatar lastOnline updatedAt')
       .populate('relatedChild', 'firstName lastName');
 
     if (!parent) {
@@ -110,13 +112,46 @@ const getThread = async (req, res) => {
     }
 
     const replies = await Message.find({ parentMessage: req.params.id })
-      .populate('sender', 'fullName role avatar')
-      .populate('recipient', 'fullName role avatar')
+      .populate('sender', 'fullName role avatar lastOnline updatedAt')
+      .populate('recipient', 'fullName role avatar lastOnline updatedAt')
       .sort({ createdAt: 1 });
 
-    // Mark parent as read
+    // Mark parent as read and emit receipt to sender
     if (parent.recipient._id.toString() === req.user._id.toString() && !parent.isRead) {
       await parent.markRead();
+      const io = req.app.get('io');
+      const connectedUsers = req.app.get('connectedUsers');
+      if (io && connectedUsers) {
+        const senderId = parent.sender._id?.toString() || parent.sender?.toString();
+        const socketId = connectedUsers.get(senderId);
+        if (socketId) {
+          io.to(socketId).emit('messageRead', {
+            messageId: parent._id.toString(),
+            parentMessageId: null,
+            readAt: parent.readAt
+          });
+        }
+      }
+    }
+
+    // Mark all unread replies (sent to current user) as read and emit receipts
+    const io = req.app.get('io');
+    const connectedUsers = req.app.get('connectedUsers');
+    for (const reply of replies) {
+      if (reply.recipient?._id?.toString() === req.user._id.toString() && !reply.isRead) {
+        await reply.markRead();
+        if (io && connectedUsers) {
+          const replySenderId = reply.sender?._id?.toString() || reply.sender?.toString();
+          const replySocketId = connectedUsers.get(replySenderId);
+          if (replySocketId) {
+            io.to(replySocketId).emit('messageRead', {
+              messageId: reply._id.toString(),
+              parentMessageId: req.params.id,
+              readAt: reply.readAt
+            });
+          }
+        }
+      }
     }
 
     res.status(200).json({ success: true, data: { parent, replies } });
@@ -132,11 +167,16 @@ const sendMessage = async (req, res) => {
   try {
     const { recipientId, subject, body, relatedChild, priority, parentMessageId, broadcastGroup, broadcastCount, broadcastId } = req.body;
 
+    // Must have either a body or an attachment
+    if (!body?.trim() && !req.file) {
+      return res.status(400).json({ success: false, message: 'Message body or attachment is required' });
+    }
+
     const messageData = {
       sender: req.user._id,
       recipient: recipientId,
       subject: subject || 'No Subject',
-      body,
+      body: body || ' ',
       relatedChild: relatedChild || null,
       priority: priority || 'normal',
       parentMessage: parentMessageId || null,
@@ -193,47 +233,80 @@ const sendMessage = async (req, res) => {
 // @access  Private (admin/teacher)
 const getAnnouncements = async (req, res) => {
   try {
-    // Fetch all sent messages that are announcements (subject starts with [Announcement])
-    const messages = await Message.find({
-      sender: req.user._id,
-      subject: { $regex: /^\[Announcement\]/ },
-      parentMessage: null
-    })
-      .populate('sender', 'fullName role avatar')
-      .populate('recipient', 'fullName role avatar')
-      .sort({ createdAt: -1 });
+    // Single aggregation pass — groups all N broadcast copies server-side.
+    // Previously this fetched every individual message document (N per announcement)
+    // and returned them all to Node for JS grouping, causing the 341 MB payload.
+    const announcements = await Message.aggregate([
+      // 1. Only the current user's announcement sends
+      {
+        $match: {
+          sender: req.user._id,
+          subject: { $regex: /^\[Announcement\]/ },
+          parentMessage: null,
+        },
+      },
+      // 2. Sort newest first before grouping so $first picks the latest copy
+      { $sort: { createdAt: -1 } },
+      // 3. Group by broadcastId (fall back to a per-second bucket for legacy records)
+      {
+        $group: {
+          _id: {
+            $cond: [
+              { $ifNull: ['$broadcastId', false] },
+              '$broadcastId',
+              {
+                $concat: [
+                  '$subject',
+                  '__',
+                  {
+                    $toString: {
+                      $floor: { $divide: [{ $toLong: '$createdAt' }, 5000] },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          docId:          { $first: '$_id' },
+          subject:        { $first: '$subject' },
+          body:           { $first: '$body' },
+          senderId:       { $first: '$sender' },
+          priority:       { $first: '$priority' },
+          broadcastGroup: { $first: '$broadcastGroup' },
+          broadcastCount: { $first: '$broadcastCount' },
+          createdAt:      { $first: '$createdAt' },
+          recipientCount: { $sum: 1 },
+        },
+      },
+      // 4. Newest announcement first
+      { $sort: { createdAt: -1 } },
+      // 5. Cap at 50 — the UI only shows the most recent ones
+      { $limit: 50 },
+    ]).option({ maxTimeMS: 8000 });
 
-    // Group by broadcastId; fall back to grouping by subject+timestamp-window for legacy messages
-    const grouped = new Map();
+    // Populate sender in a single query (aggregation can't $lookup with virtual refs easily)
+    const User = require('../models/User');
+    const senderIds = [...new Set(announcements.map(a => a.senderId?.toString()).filter(Boolean))];
+    const senders = await User.find({ _id: { $in: senderIds } })
+      .select('fullName role avatar')
+      .lean();
+    const senderMap = new Map(senders.map(s => [s._id.toString(), s]));
 
-    messages.forEach(msg => {
-      const key = msg.broadcastId || `${msg.subject}__${Math.floor(new Date(msg.createdAt).getTime() / 5000)}`;
-
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          _id: msg._id,
-          broadcastId: msg.broadcastId || key,
-          subject: msg.subject,
-          body: msg.body,
-          sender: msg.sender,
-          priority: msg.priority,
-          broadcastGroup: msg.broadcastGroup,
-          broadcastCount: msg.broadcastCount,
-          createdAt: msg.createdAt,
-          recipients: []
-        });
-      }
-      grouped.get(key).recipients.push(msg.recipient);
-    });
-
-    const announcements = Array.from(grouped.values()).map(a => ({
-      ...a,
-      // If broadcastCount was stored use it; otherwise count recipients in this group
-      broadcastCount: a.broadcastCount || a.recipients.length
+    const result = announcements.map(a => ({
+      _id:            a.docId,
+      broadcastId:    a._id,
+      subject:        a.subject,
+      body:           a.body,
+      sender:         senderMap.get(a.senderId?.toString()) || null,
+      priority:       a.priority,
+      broadcastGroup: a.broadcastGroup,
+      broadcastCount: a.broadcastCount || a.recipientCount,
+      createdAt:      a.createdAt,
     }));
 
-    res.status(200).json({ success: true, count: announcements.length, data: announcements });
+    res.status(200).json({ success: true, count: result.length, data: result });
   } catch (error) {
+    console.error('getAnnouncements error:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -248,7 +321,26 @@ const markRead = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Message not found' });
     }
 
+    const wasAlreadyRead = message.isRead;
     await message.markRead();
+
+    // Emit real-time read receipt to the original sender
+    if (!wasAlreadyRead) {
+      const io = req.app.get('io');
+      const connectedUsers = req.app.get('connectedUsers');
+      if (io && connectedUsers) {
+        const senderId = message.sender?.toString();
+        const socketId = connectedUsers.get(senderId);
+        if (socketId) {
+          io.to(socketId).emit('messageRead', {
+            messageId: message._id.toString(),
+            parentMessageId: message.parentMessage?.toString() || null,
+            readAt: message.readAt
+          });
+        }
+      }
+    }
+
     res.status(200).json({ success: true, data: message });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

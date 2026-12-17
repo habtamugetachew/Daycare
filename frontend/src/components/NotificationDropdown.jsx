@@ -133,15 +133,20 @@ const NotificationDropdown = ({ role }) => {
     return () => clearInterval(pollRef.current);
   }, [fetchNotifications]);
 
-  // Socket listener for real-time updates
+  // Socket listener for real-time updates — debounced so a connect
+  // event right after mount doesn't fire a duplicate fetch
   useEffect(() => {
     if (!socket) return;
+    let debounceTimer = null;
     const handleNewMessage = () => {
-      // Whenever a new message or notification arrives, silently fetch latest notifications
-      fetchNotifications(true);
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => fetchNotifications(true), 1500);
     };
     socket.on('newMessage', handleNewMessage);
-    return () => socket.off('newMessage', handleNewMessage);
+    return () => {
+      socket.off('newMessage', handleNewMessage);
+      clearTimeout(debounceTimer);
+    };
   }, [socket, fetchNotifications]);
 
   // Watch for unread count increases to play sound

@@ -22,21 +22,24 @@ const getReports = async (req, res) => {
 
     // Parents can only see their own children's reports
     if (req.user.role === 'parent') {
-      const children = await Child.find({ parents: req.user._id }).select('_id');
+      const children = await Child.find({ parents: req.user._id }).select('_id').lean();
       query.child = { $in: children.map(c => c._id) };
     }
 
-    // Teachers can only see their classroom reports
+    // Teachers can only see their assigned classroom reports
     if (req.user.role === 'teacher') {
-      const classroom = await Classroom.findOne({ teacher: req.user._id });
-      if (classroom) query.classroom = classroom._id;
+      const classrooms = await Classroom.find({ teacher: req.user._id }).select('_id').lean();
+      query.classroom = { $in: classrooms.map(c => c._id) };
     }
 
     const reports = await DailyReport.find(query)
       .populate('child', 'firstName lastName')
       .populate('classroom', 'name')
       .populate('createdBy', 'fullName')
-      .sort({ date: -1 });
+      .sort({ date: -1 })
+      .limit(parseInt(req.query.limit) || 50)
+      .lean()
+      .maxTimeMS(8000);
 
     res.status(200).json({ success: true, count: reports.length, data: reports });
   } catch (error) {

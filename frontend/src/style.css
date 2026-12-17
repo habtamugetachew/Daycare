@@ -3,8 +3,8 @@
    Premium SaaS · Glassmorphism · Enterprise Grade
    ================================================ */
 
-/* ── Google Fonts ── */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&display=swap');
+/* ── Google Fonts — all selectable typefaces ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&family=Roboto:wght@300;400;500;600;700;800&family=Nunito:wght@300;400;500;600;700;800;900&family=Open+Sans:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700;900&display=swap');
 
 /* ══════════════════════════════════════════════════
    CSS VARIABLES — Complete Design Token System
@@ -61,9 +61,9 @@
   --border:         rgba(0,0,0,0.08);
   --border-2:       rgba(0,0,0,0.12);
 
-  /* Sidebar — deep teal matching screenshot */
+  /* Sidebar — follows accent color (--primary-dark driven by ThemeContext) */
   --sidebar-w:      270px;
-  --sidebar-bg:     #004F59;
+  --sidebar-bg:     var(--primary-dark);
   --sidebar-border: rgba(255,255,255,0.07);
 
   /* Header */
@@ -112,8 +112,9 @@
   --t-spring: all 0.35s cubic-bezier(0.34,1.56,0.64,1);
 
   /* Font */
-  --font:       'Inter', 'Poppins', system-ui, sans-serif;
-  --font-size:  14px;
+  --font-family:  'Inter', 'Poppins', system-ui, sans-serif;
+  --font:         var(--font-family); /* legacy alias */
+  --font-size:    14px;
 
   /* Z-index */
   --z-sidebar:  100;
@@ -178,7 +179,7 @@
 *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
 html { scroll-behavior:smooth; font-size:var(--font-size); }
 body {
-  font-family: var(--font);
+  font-family: var(--font-family);
   background: var(--bg);
   color: var(--text);
   line-height: 1.6;
@@ -219,9 +220,72 @@ body::after {
 
 a { text-decoration: none; color: inherit; }
 img { max-width: 100%; display: block; }
-button { font-family: var(--font); cursor: pointer; }
-input, textarea, select { font-family: var(--font); }
+button { font-family: var(--font-family); cursor: pointer; }
+input, textarea, select { font-family: var(--font-family); }
 ul { list-style: none; }
+
+/* ══════════════════════════════════════════════════
+   ACCENT-DRIVEN UTILITY CLASSES
+   These use CSS variables so the accent color picker
+   in Settings → Appearance works across the whole UI.
+   ══════════════════════════════════════════════════ */
+
+/* Hero banner — fills with primary dark→light gradient */
+.hero-gradient {
+  background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 60%, color-mix(in srgb, var(--primary-light) 60%, transparent) 100%);
+}
+
+/* Stat card accent top bar */
+.accent-bar {
+  background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);
+}
+
+/* Stat card icon badge */
+.accent-badge {
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+  color: #fff;
+}
+
+/* Progress bar fill */
+.accent-progress {
+  background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);
+}
+
+/* Primary button */
+.btn-primary {
+  background: var(--primary-light);
+  color: #fff;
+  transition: opacity 0.15s;
+}
+.btn-primary:hover { opacity: 0.88; }
+
+/* Subtle chip / tag */
+.accent-chip {
+  background: var(--primary-soft);
+  color: var(--primary-light);
+  border: 1px solid var(--primary-border);
+}
+
+/* Active nav / tab indicator */
+.accent-active {
+  border-color: var(--primary-light);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* Quick-action icon wrapper */
+.action-icon {
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px var(--primary-glow);
+}
+
+/* Attendance section header icon */
+.att-icon {
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+  box-shadow: 0 4px 12px var(--primary-glow);
+  color: #fff;
+}
 
 /* ══════════════════════════════════════════════════
    CUSTOM SCROLLBAR
@@ -298,7 +362,7 @@ ul { list-style: none; }
   position: fixed;
   top: 0; left: 0;
   z-index: var(--z-sidebar);
-  background: linear-gradient(180deg, #004e5a 0%, #00343f 100%);
+  background: linear-gradient(180deg, var(--primary) 0%, var(--primary-dark) 100%);
   backdrop-filter: var(--blur-xl);
   -webkit-backdrop-filter: var(--blur-xl);
   border-right: 1px solid rgba(255,255,255,0.12);
@@ -309,7 +373,7 @@ ul { list-style: none; }
   transition: var(--t-slow);
 }
 .dark .sidebar {
-  background: linear-gradient(180deg, #00343f 0%, #002830 100%) !important;
+  background: linear-gradient(180deg, var(--primary-dark) 0%, color-mix(in srgb, var(--primary-dark) 80%, black) 100%) !important;
   border-right-color: rgba(255,255,255,0.12);
   box-shadow: 4px 0 40px rgba(0,0,0,0.45);
 }
@@ -342,7 +406,7 @@ ul { list-style: none; }
 }
 .sidebar .brand-icon {
   width: 42px; height: 42px;
-  background: linear-gradient(135deg, #006B70, #004F59);
+  background: linear-gradient(135deg, var(--primary-light), var(--primary));
   border-radius: var(--r-md);
   display: flex; align-items: center; justify-content: center;
   font-size: 1.3rem; color: #fff;
@@ -412,9 +476,9 @@ ul { list-style: none; }
 /* Active state */
 .nav-item.active > .nav-link,
 .nav-link.active {
-  background: rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.12);
   color: #FFFFFF !important;
-  box-shadow: 0 8px 28px rgba(22,196,201,0.22);
+  box-shadow: 0 8px 28px var(--primary-glow);
   border: 1px solid rgba(255,255,255,0.18);
 }
 .nav-link.active .nav-link-left i,

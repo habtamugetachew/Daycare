@@ -1,6 +1,7 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import LoadingFallback from '../../components/common/LoadingFallback';
+import { ChunkErrorBoundary } from '../../components/common/ChunkErrorBoundary';
 
 // Lazy-loaded feature pages
 const ChildList = lazy(() => import('../features/ChildList'));
@@ -38,6 +39,7 @@ const RegisterChildOnly = lazy(() => import('../features/RegisterChildOnly'));
 const BalanceInfo = lazy(() => import('../features/BalanceInfo'));
 const ReceiptsHistory = lazy(() => import('../features/ReceiptsHistory'));
 const Communication = lazy(() => import('../features/Communication'));
+const DailyAttendanceHistory = lazy(() => import('../features/DailyAttendanceHistory'));
 const UpdateParentInfo = lazy(() => import('../features/UpdateParentInfo'));
 const ChildApprovalNotifications = lazy(() => import('../features/ChildApprovalNotifications'));
 const ChildIDGenerate = lazy(() => import('../features/ChildIDGenerate'));
@@ -50,6 +52,13 @@ const FeatureMockup = () => {
   // role may come from URL param (:role/:feature) or must be extracted from pathname (/dashboard/admin/:feature)
   const role = roleParam || location.pathname.split('/')[2];
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const slug = feature?.toLowerCase() || '';
+    if (slug === 'studentlist' || slug === 'student-list') {
+      navigate(`/dashboard/${role}/child-list`, { replace: true });
+    }
+  }, [feature, role, navigate]);
 
   // Helper to map a URL slug to a real component
   const renderFeature = () => {
@@ -82,26 +91,31 @@ const FeatureMockup = () => {
       return <LiveStreamMonitoring />;
     }
 
-    // ── Children Management ───────────────────────────────────────────────────
-    if (slug.includes('child') || slug.includes('student') || slug.includes('roster')) {
-      return <ChildList />;
-    }
-
     // ── Attendance ────────────────────────────────────────────────────────────
-    if (slug === 'attendance') {
-      if (role === 'admin') return <AttendanceDashboard />;
-      if (role === 'reception') return <TeacherAttendance />;
+    if (slug.includes('attendance') || slug.includes('check-in-out')) {
+      if (slug === 'teacher-attendance' || slug === 'provider-attendance' || slug === 'nanny-attendance') {
+        if (role === 'admin') return <AttendanceDashboard initialTab="teacher" />;
+        return <TeacherAttendance />;
+      }
+      if (slug === 'student-attendance') {
+        return <StudentAttendance />;
+      }
+      if (slug === 'attendance-history' || slug === 'daily-attendance-history') {
+        return <DailyAttendanceHistory />;
+      }
+      if (slug === 'child-attendance') {
+        if (role === 'admin') return <AttendanceDashboard initialTab="child" />;
+        return <AttendanceTracker />;
+      }
+      if (role === 'admin') return <AttendanceDashboard initialTab="child" />;
+      if (role === 'reception') return <AttendanceTracker />;
       if (role === 'teacher') return <AttendanceTracker />;
       return <AttendanceTracker />;
     }
-    if (slug === 'teacher-attendance') {
-      return <TeacherAttendance />;
-    }
-    if (slug === 'student-attendance') {
-      return <StudentAttendance />;
-    }
-    if (slug.includes('check-in-out')) {
-      return <AttendanceTracker />;
+
+    // ── Children Management ───────────────────────────────────────────────────
+    if (slug.includes('child') || slug.includes('student') || slug.includes('roster')) {
+      return <ChildList />;
     }
 
     // ── Payments / Invoices ───────────────────────────────────────────────────
@@ -177,15 +191,46 @@ const FeatureMockup = () => {
 
   return (
     <div className="space-y-4">
-      {/* Dynamic Feature Component */}
-      <div className="animate-fade-in">
-        <Suspense fallback={<LoadingFallback message="Loading..." />}>
-          {renderFeature()}
-        </Suspense>
-      </div>
+      {/* Each feature gets its own error boundary so a single chunk failure
+          doesn't crash the whole dashboard layout */}
+      <ChunkErrorBoundary label={feature || 'this feature'}>
+        <div className="animate-fade-in">
+          <Suspense fallback={<LoadingFallback message="Loading..." />}>
+            {renderFeature()}
+          </Suspense>
+        </div>
+      </ChunkErrorBoundary>
     </div>
   );
 };
 
-export default FeatureMockup;
+/**
+ * Call this on sidebar link mouseenter to prefetch the target feature's
+ * chunk before the user clicks. Dramatically reduces perceived navigation time.
+ *
+ * Usage in Sidebar.jsx:
+ *   import { prefetchFeature } from './FeatureMockup';
+ *   <Link onMouseEnter={() => prefetchFeature('communication')} to="...">...
+ */
+export function prefetchFeature(slug) {
+  const s = (slug || '').toLowerCase();
+  if (s.includes('communication') || s.includes('announcement') || s.includes('message')) {
+    import('../features/Communication').catch(() => {});
+  } else if (s.includes('stream') || s.includes('cctv') || s.includes('monitoring')) {
+    import('../features/LiveStreamMonitoring').catch(() => {});
+  } else if (s.includes('payment') || s.includes('invoice') || s.includes('billing')) {
+    import('../features/PaymentList').catch(() => {});
+  } else if (s.includes('attendance') || s.includes('check-in')) {
+    import('../features/AttendanceTracker').catch(() => {});
+  } else if (s.includes('child') || s.includes('student')) {
+    import('../features/ChildList').catch(() => {});
+  } else if (s.includes('staff')) {
+    import('../features/StaffList').catch(() => {});
+  } else if (s.includes('report') || s.includes('daily')) {
+    import('../features/DailyReports').catch(() => {});
+  } else if (s.includes('meal') || s.includes('food')) {
+    import('../features/MealPrep').catch(() => {});
+  }
+}
 
+export default FeatureMockup;

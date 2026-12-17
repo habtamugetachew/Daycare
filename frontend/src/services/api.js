@@ -1,17 +1,15 @@
 import axios from 'axios';
 
-// Get the API base URL from environment variable (set by Netlify or .env in dev)
-// Vite automatically prefixes VITE_ env vars with import.meta.env
+// Get the API base URL from environment variable or default to /api
 const getBaseURL = () => {
   const envURL = import.meta.env.VITE_API_BASE_URL;
-  
+
   if (envURL) {
     const cleanURL = envURL.replace(/\/+$/, '');
     const baseURL = cleanURL.endsWith('/api') ? cleanURL : `${cleanURL}/api`;
     return baseURL;
   }
-  
-  // Fallback for local development (relative path proxies to localhost:5000)
+
   return '/api';
 };
 

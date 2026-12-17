@@ -56,11 +56,22 @@ const Home = () => {
         >
           {/* Logo — MiNT official logo image + text */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <img
-              src="/assets/optimized/mint-logo.webp"
-              alt="MiNT Logo"
-              className="h-10 w-10 sm:h-14 sm:w-14 md:h-16 md:w-16 object-contain flex-shrink-0"
-            />
+            <div className="flex-shrink-0"
+              style={{
+                background: '#ffffff',
+                borderRadius: '14px',
+                padding: '5px',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.25), 0 1px 4px rgba(0,0,0,0.15)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <img
+                src="/assets/optimized/mint-logo.webp"
+                alt="MiNT Logo"
+                style={{ height: '52px', width: '52px', objectFit: 'contain', display: 'block', borderRadius: '6px' }}
+              />
+            </div>
             <div className="min-w-0">
               <span className="block font-bold text-xs sm:text-sm leading-tight truncate"
                 style={{ color: 'var(--primary-light)' }}>
@@ -407,7 +418,18 @@ const Home = () => {
         >
           <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-6">
             <div className="flex items-center gap-3">
-              <img src="/assets/optimized/mint-logo.webp" alt="MiNT Daycare" className="h-9 w-9 rounded-full object-contain" />
+              <div style={{
+                background: '#ffffff',
+                borderRadius: '10px',
+                padding: '4px',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+                <img src="/assets/optimized/mint-logo.webp" alt="MiNT Daycare"
+                  style={{ height: '36px', width: '36px', objectFit: 'contain', display: 'block', borderRadius: '4px' }} />
+              </div>
               <span className="font-bold text-lg text-white tracking-tight">MiNT Daycare</span>
             </div>
             <p className="text-xs text-slate-500">

@@ -10,17 +10,21 @@ const initials = (name = '') => {
   return name.trim().split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 };
 
-const StatusPill = ({ status }) => {
+const StatusPill = ({ status, t }) => {
   const map = {
-    approved:    'bg-emerald-100 text-emerald-700 border-emerald-200',
-    disapproved: 'bg-amber-100   text-amber-700   border-amber-200',
-    pending:     'bg-cyan-100    text-cyan-700    border-cyan-200',
-    active:      'bg-emerald-100 text-emerald-700 border-emerald-200',
-    waitlist:    'bg-slate-100   text-slate-500   border-slate-200',
+    approved:     'bg-emerald-100 text-emerald-700 border-emerald-200',
+    disapproved:  'bg-amber-100   text-amber-700   border-amber-200',
+    pending:      'bg-cyan-100    text-cyan-700    border-cyan-200',
+    resubmitted:  'bg-violet-100  text-violet-700  border-violet-200',
+    active:       'bg-emerald-100 text-emerald-700 border-emerald-200',
+    waitlist:     'bg-slate-100   text-slate-500   border-slate-200',
   };
+  const label = status === 'resubmitted'
+    ? (t ? t('resubmittedBadge', '🔄 Re-submitted') : '🔄 Re-submitted')
+    : (status || 'pending');
   return (
     <span className={`text-[10px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full border ${map[status] || map.pending}`}>
-      {status || 'pending'}
+      {label}
     </span>
   );
 };
@@ -110,7 +114,7 @@ const Stepper = ({ currentStep, parentStatus, t }) => (
     {STEPS.map((step, idx) => {
       const isActive    = currentStep === step.id;
       const isCompleted = currentStep > step.id;
-      const isLocked    = step.id === 2 && parentStatus === 'pending';
+      const isLocked    = step.id === 2 && (parentStatus === 'pending' || parentStatus === 'resubmitted');
       return (
         <React.Fragment key={step.id}>
           <div className="flex flex-col items-center gap-1.5 flex-1">
@@ -149,43 +153,80 @@ const Stepper = ({ currentStep, parentStatus, t }) => (
 
 const DecisionPanel = ({ status, note, onApprove, onDisapprove, loading, type, t }) => {
   const [showReason, setShowReason] = useState(false);
+  // Pre-fill with existing reason when editing a disapproval
   const [reason, setReason]         = useState('');
+  const [editing, setEditing]       = useState(false);
 
   const handleDisapprove = () => {
     if (!showReason) { setShowReason(true); return; }
     onDisapprove(reason);
   };
 
-  if (status === 'approved') return (
-    <div className="flex items-center gap-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-5 py-4">
-      <CheckCircle2 className="text-emerald-500 text-xl flex-shrink-0" />
-      <div>
-        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
-          {type === 'parent' ? t('parentVerification', 'Parent Verification') : t('childVerification', 'Child Verification')} {t('approved')}
-        </p>
-        {note && <p className="text-xs text-emerald-600/70 mt-0.5 italic">"{note}"</p>}
-      </div>
-    </div>
-  );
+  // When entering edit mode, pre-fill reason if already disapproved
+  const startEdit = () => {
+    const isDisapproved = status === 'disapproved';
+    setReason(isDisapproved && note ? note : '');
+    // Auto-open the reason textarea when editing a disapproval
+    setShowReason(isDisapproved);
+    setEditing(true);
+  };
 
-  if (status === 'disapproved') return (
-    <div className="flex items-center gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 px-5 py-4">
-      <XCircle className="text-amber-500 text-xl flex-shrink-0" />
-      <div>
-        <p className="text-sm font-bold text-amber-700 dark:text-amber-400">
-          {type === 'parent' ? t('parentVerification', 'Parent Verification') : t('childVerification', 'Child Verification')} {t('disapproved')}
-        </p>
-        {note && <p className="text-xs text-amber-600/70 mt-0.5 italic">{note}</p>}
-      </div>
-    </div>
-  );
+  // Reset local state when editing is toggled off
+  const cancelEdit = () => {
+    setEditing(false);
+    setShowReason(false);
+    setReason('');
+  };
 
+  // Show decision form when pending, resubmitted, OR when admin clicked "Edit"
+  const showForm = !status || status === 'pending' || status === 'resubmitted' || editing;
+
+  if (!showForm) {
+    // Already decided — show result banner + Edit button
+    const isApproved = status === 'approved' || status === 'active';
+    return (
+      <div className="space-y-3">
+        <div className={`flex items-center gap-3 rounded-xl px-5 py-4 border ${
+          isApproved
+            ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/25'
+            : 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/25'
+        }`}>
+          {isApproved
+            ? <CheckCircle2 className="text-emerald-500 text-xl flex-shrink-0" />
+            : <XCircle className="text-amber-500 text-xl flex-shrink-0" />
+          }
+          <div className="flex-1 min-w-0">
+            <p className={`text-sm font-bold ${isApproved ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              {type === 'parent' ? t('parentVerification', 'Parent Verification') : t('childVerification', 'Child Verification')}{' '}
+              {isApproved ? t('approved') : t('disapproved')}
+            </p>
+            {note && <p className={`text-xs mt-0.5 italic ${isApproved ? 'text-emerald-600/70' : 'text-amber-600/70'}`}>"{note}"</p>}
+          </div>
+          {/* Edit button */}
+          <button
+            onClick={startEdit}
+            className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0d1929] text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-[#00ADB5] hover:text-[#00ADB5] transition-all"
+          >
+            <i className="bx bx-edit text-sm" /> {t('edit', 'Edit')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Decision form (pending or editing)
   return (
     <div className="space-y-3">
+      {editing && (
+        <div className="flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 px-4 py-2.5 text-xs text-blue-700 dark:text-blue-400">
+          <i className="bx bx-info-circle text-sm flex-shrink-0" />
+          <span>{t('editDecisionHint', 'You are changing a previous decision. Select the new status below.')}</span>
+        </div>
+      )}
       {showReason && (
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">
-            {t('disapprove')}
+            {t('disapproveReason', 'Reason for disapproval')}
           </label>
           <textarea
             value={reason}
@@ -196,9 +237,9 @@ const DecisionPanel = ({ status, note, onApprove, onDisapprove, loading, type, t
           />
         </div>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 flex-wrap">
         <button
-          onClick={() => onApprove('')}
+          onClick={() => { onApprove(''); cancelEdit(); }}
           disabled={loading}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold transition-all shadow-sm disabled:opacity-50"
         >
@@ -214,14 +255,14 @@ const DecisionPanel = ({ status, note, onApprove, onDisapprove, loading, type, t
             ? <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
             : <XCircle className="text-base" />
           }
-          {showReason ? t('disapprove') : t('disapprove')}
+          {t('disapprove')}
         </button>
-        {showReason && (
+        {(showReason || editing) && (
           <button
-            onClick={() => { setShowReason(false); setReason(''); }}
-            className="text-sm text-slate-400 hover:text-slate-600 transition-colors"
+            onClick={cancelEdit}
+            className="text-sm text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
           >
-            Cancel
+            {t('cancel', 'Cancel')}
           </button>
         )}
       </div>
@@ -265,7 +306,7 @@ const AdminApprovalWizard = () => {
   /* ── open wizard for a family ─────────────────────────── */
   const openWizard = (parent) => {
     setSelected(parent);
-    // If parent already approved, start at step 2
+    // If parent already approved, start at step 2; resubmitted always starts at step 1
     setStep(parent.approvalStatus === 'approved' ? 2 : 1);
     setError('');
     setSuccess('');
@@ -325,9 +366,13 @@ const AdminApprovalWizard = () => {
   };
 
   /* ── filtered families ────────────────────────────────── */
-  // A family should appear in a status tab when either the parent's approvalStatus
-  // matches the filter OR any of the parent's children have that status.
-  const parentMatches = (p, status) => (p.approvalStatus || 'pending') === status;
+  // A family appears in pending when status is 'pending' OR 'resubmitted'
+  const isEffectivelyPending = (p) => ['pending', 'resubmitted'].includes(p.approvalStatus || 'pending');
+  const parentMatches = (p, status) => {
+    const s = p.approvalStatus || 'pending';
+    if (status === 'pending') return s === 'pending' || s === 'resubmitted';
+    return s === status;
+  };
   const childrenMatch = (p, status) => (p.children || []).some(c => (c.status || 'pending') === status);
 
   const filtered = families.filter(p =>
@@ -346,8 +391,9 @@ const AdminApprovalWizard = () => {
   const paginatedFamilies = filtered.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
   const counts = {
-    pending:     families.filter(p => parentMatches(p, 'pending') || childrenMatch(p, 'pending')).length,
-    approved:    families.filter(p => parentMatches(p, 'approved') || childrenMatch(p, 'approved')).length,
+    // pending includes both 'pending' and 'resubmitted'
+    pending:     families.filter(p => isEffectivelyPending(p) || childrenMatch(p, 'pending')).length,
+    approved:    families.filter(p => parentMatches(p, 'approved')    || childrenMatch(p, 'approved')).length,
     disapproved: families.filter(p => parentMatches(p, 'disapproved') || childrenMatch(p, 'disapproved')).length,
   };
 
@@ -422,25 +468,38 @@ const AdminApprovalWizard = () => {
               {paginatedFamilies.map(parent => {
                 const isSelected = selected?._id === parent._id;
                 const pStatus = parent.approvalStatus || 'pending';
+                const isResubmitted = pStatus === 'resubmitted';
                 return (
                   <button key={parent._id} onClick={() => openWizard(parent)}
                     className={`w-full rounded-2xl border p-4 text-left transition-all ${
                       isSelected
                         ? 'border-[#00ADB5] bg-[#00ADB5]/5 shadow-sm ring-2 ring-[#00ADB5]/20'
+                        : isResubmitted
+                        ? 'bg-violet-50 dark:bg-violet-500/5 border-violet-200 dark:border-violet-500/30 hover:border-violet-400'
                         : 'bg-white dark:bg-[#0d1929] border-slate-200 dark:border-slate-700 hover:border-[#00ADB5]/40 hover:bg-slate-50 dark:hover:bg-slate-800/40'
                     }`}>
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white text-sm font-bold flex-shrink-0 ${
-                          pStatus === 'approved' ? 'bg-emerald-400' : pStatus === 'disapproved' ? 'bg-amber-400' : 'bg-[#00ADB5]'
+                          pStatus === 'approved' ? 'bg-emerald-400' :
+                          pStatus === 'disapproved' ? 'bg-amber-400' :
+                          isResubmitted ? 'bg-violet-400' :
+                          'bg-[#00ADB5]'
                         }`}>{initials(parent.fullName)}</div>
                         <div>
-                          <p className="text-sm font-bold text-slate-800 dark:text-white">{parent.fullName}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-bold text-slate-800 dark:text-white">{parent.fullName}</p>
+                            {isResubmitted && (
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-600 border border-violet-200">
+                                {t('resubmittedBadge', '🔄 Re-submitted')}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-400">{parent.email}</p>
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1.5">
-                        <StatusPill status={t(pStatus, pStatus)} />
+                        <StatusPill status={t(pStatus, pStatus)} t={t} />
                         <p className="text-[10px] text-slate-400">{parent.children?.length || 0} {t('children', 'children')}</p>
                       </div>
                     </div>
@@ -491,6 +550,23 @@ const AdminApprovalWizard = () => {
                 {/* ── STEP 1: Parent details ─────────────── */}
                 {step === 1 && (
                   <div className="space-y-5 animate-in fade-in slide-in-from-right-3 duration-200">
+
+                    {/* Re-submission banner */}
+                    {selected.approvalStatus === 'resubmitted' && (
+                      <div className="flex items-start gap-3 rounded-xl bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/25 px-4 py-4">
+                        <div className="w-9 h-9 rounded-xl bg-violet-100 dark:bg-violet-500/20 flex items-center justify-center flex-shrink-0">
+                          <i className="bx bx-revision text-violet-600 dark:text-violet-400 text-lg" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-violet-700 dark:text-violet-400">
+                            {t('resubmittedTitle', '🔄 Parent Re-submitted for Review')}
+                          </p>
+                          <p className="text-xs text-violet-600/80 dark:text-violet-300/80 mt-1 leading-relaxed">
+                            {t('resubmittedDesc', 'This parent was previously disapproved and has updated their profile information. Please review the updated details below and make a new approval decision.')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-x-6 gap-y-4 bg-slate-50 dark:bg-[#060d14] rounded-xl p-5 border border-slate-100 dark:border-slate-800">
                       <Field label={t('fullName', 'Full Name')}      value={selected.fullName} />
                       <Field label={t('emailLabel', 'Email Address')} value={selected.email} />

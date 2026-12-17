@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getStaff, getStaffMember, updateStaff, deleteStaff, getParents, assignChildToParent, getAdminStats, approveParent, disapproveParent, getStaffContacts } = require('../controllers/staffController');
+const { getStaff, getStaffMember, updateStaff, deleteStaff, getParents, assignChildToParent, getAdminStats, approveParent, disapproveParent, getStaffContacts, toggleBlockParent } = require('../controllers/staffController');
 const { protect, authorize } = require('../middleware/auth');
 
 router.use(protect);
@@ -12,6 +12,7 @@ router.get('/parents', getParents);
 router.put('/parents/:parentId/assign-child', assignChildToParent);
 router.put('/parents/:parentId/approve', approveParent);
 router.put('/parents/:parentId/disapprove', disapproveParent);
+router.put('/parents/:parentId/block', authorize('admin'), toggleBlockParent);
 
 router.route('/')
   .get(getStaff);

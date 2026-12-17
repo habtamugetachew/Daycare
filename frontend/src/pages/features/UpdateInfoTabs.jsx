@@ -158,7 +158,7 @@ const UpdateInfoTabs = () => {
               key="child"
               className="animate-in fade-in slide-in-from-left-3 duration-200"
             >
-              <ChildList />
+              <ChildList title={t('updateChildInfo')} />
             </div>
           )}
           {activeTab === 'parent' && (

@@ -26,7 +26,7 @@ const updateAvatar = async (req, res) => {
       }
     }
 
-    // Save as persistent base64 data URL so avatar survives cloud container restarts (Render, etc.)
+    // Save as persistent base64 data URL
     const fileBuffer = fs.readFileSync(req.file.path);
     const mimeType = req.file.mimetype || 'image/jpeg';
     user.avatar = `data:${mimeType};base64,${fileBuffer.toString('base64')}`;
@@ -56,7 +56,7 @@ const updateMe = async (req, res) => {
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
     // Fields allowed for all users (personal)
-    const personalFields = ['fullName', 'email', 'phone'];
+    const personalFields = ['fullName', 'email', 'phone', 'organization'];
     // Work fields allowed only for admin
     const workFields = ['role', 'department', 'location', 'shift', 'employeeId'];
 
@@ -66,6 +66,15 @@ const updateMe = async (req, res) => {
     personalFields.forEach((f) => {
       if (Object.prototype.hasOwnProperty.call(req.body, f)) updates[f] = req.body[f];
     });
+
+    // Apply emergency contact if provided
+    if (req.body.emergencyContact && typeof req.body.emergencyContact === 'object') {
+      updates.emergencyContact = {
+        name:         req.body.emergencyContact.name         || '',
+        phone:        req.body.emergencyContact.phone        || '',
+        relationship: req.body.emergencyContact.relationship || '',
+      };
+    }
 
     // Apply work fields only if requester is admin
     if (req.user.role === 'admin') {

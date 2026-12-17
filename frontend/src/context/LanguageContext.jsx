@@ -22,9 +22,9 @@ export const LanguageProvider = ({ children }) => {
     }
   }, [locale]);
 
-  const t = useMemo(() => (key) => {
+  const t = useMemo(() => (key, fallbackText) => {
     if (!key) return '';
-    return translations[locale]?.[key] ?? translations.en?.[key] ?? key;
+    return translations[locale]?.[key] ?? translations.en?.[key] ?? fallbackText ?? key;
   }, [locale]);
 
   const contextValue = useMemo(

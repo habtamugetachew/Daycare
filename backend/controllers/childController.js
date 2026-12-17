@@ -4,27 +4,6 @@ const Classroom = require('../models/Classroom');
 const Message = require('../models/Message');
 const fs = require('fs');
 
-const normalizeDateOfBirth = (value) => {
-  if (value === null || value === undefined || value === '') return '';
-
-  const raw = String(value).trim();
-  if (!raw) return '';
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-
-  const slashMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(raw);
-  if (slashMatch) {
-    const [, day, month, year] = slashMatch;
-    const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const parsed = new Date(`${iso}T00:00:00Z`);
-    return Number.isNaN(parsed.getTime()) ? raw : iso;
-  }
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return raw;
-  return parsed.toISOString().split('T')[0];
-};
-
 /* ── Notify parent + all reception users on approval/disapproval ── */
 const sendChildApprovalNotifications = async ({ child, action, adminId, adminReason, req }) => {
   try {
@@ -97,8 +76,17 @@ const getChildren = async (req, res) => {
     if (req.user.role === 'parent') {
       query.parents = req.user._id;
     } else if (req.user.role === 'teacher') {
-      const classroom = await Classroom.findOne({ teacher: req.user._id });
-      if (classroom) query.classroom = classroom._id;
+      // Teachers / nannies only see children assigned to their classrooms
+      const assignedClassrooms = await Classroom.find({ teacher: req.user._id })
+        .select('_id')
+        .lean();
+
+      if (!assignedClassrooms || assignedClassrooms.length === 0) {
+        return res.status(200).json({ success: true, count: 0, data: [] });
+      }
+
+      const classroomIds = assignedClassrooms.map(c => c._id);
+      query.classroom = { $in: classroomIds };
       query.status = 'approved';
     }
 
@@ -106,7 +94,8 @@ const getChildren = async (req, res) => {
       .populate('classroom', 'name ageGroup')
       .populate('parents', 'fullName email phone organization emergencyContact')
       .sort({ lastName: 1, firstName: 1 })
-      .lean();
+      .lean()
+      .maxTimeMS(8000);
 
     // Normalise all nullable fields so frontend never sees null/undefined
     const normalised = children.map(c => ({
@@ -184,9 +173,6 @@ const getChild = async (req, res) => {
 const createChild = async (req, res) => {
   try {
     const childData = { ...req.body };
-    if (childData.dateOfBirth) {
-      childData.dateOfBirth = normalizeDateOfBirth(childData.dateOfBirth);
-    }
 
     // Parents may only register their own children and require admin review.
     // Use 'pending' so admin sees the registration in the approvals workflow.
@@ -220,12 +206,7 @@ const createChild = async (req, res) => {
 // @access  Private (admin, reception)
 const updateChild = async (req, res) => {
   try {
-    const updateData = { ...req.body };
-    if (updateData.dateOfBirth) {
-      updateData.dateOfBirth = normalizeDateOfBirth(updateData.dateOfBirth);
-    }
-
-    const child = await Child.findByIdAndUpdate(req.params.id, updateData, {
+    const child = await Child.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
       runValidators: true
     })

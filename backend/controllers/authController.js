@@ -196,12 +196,22 @@ const loginUser = async (req, res) => {
 
     // Check for user with field projection optimization
     const user = await User.findOne({ email })
-      .select('fullName email phone role avatar password approvalStatus status');
+      .select('fullName email phone role avatar password approvalStatus status isBlocked')
+      .maxTimeMS(8000);
     if (!user) {
       console.log(`[Auth] No user found for: ${email}`);
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
+      });
+    }
+
+    // Check if account is blocked
+    if (user.isBlocked) {
+      console.log(`[Auth] Blocked account login attempt for: ${email}`);
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been blocked by the administrator. Please contact the daycare for assistance.'
       });
     }
 
@@ -234,10 +244,12 @@ const loginUser = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message
-    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        message: error.message
+      });
+    }
   }
 };
 
@@ -389,10 +401,12 @@ const registerUser = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message
-    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        message: error.message
+      });
+    }
   }
 };
 
@@ -407,10 +421,12 @@ const getMe = async (req, res) => {
       user: req.user
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message
-    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        message: error.message
+      });
+    }
   }
 };
 

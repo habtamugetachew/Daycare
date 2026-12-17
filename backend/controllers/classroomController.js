@@ -107,17 +107,31 @@ const deleteClassroom = async (req, res) => {
 const getMyClassroom = async (req, res) => {
   try {
     const classrooms = await Classroom.find({ teacher: req.user._id })
-      .populate('teacher', 'fullName email');
+      .populate('teacher', 'fullName email')
+      .lean();
 
     if (!classrooms || classrooms.length === 0) {
       return res.status(200).json({ success: true, data: [], message: 'No classroom assigned' });
     }
 
-    const classroomsWithChildren = await Promise.all(classrooms.map(async (classroom) => {
-      const children = await Child.find({ classroom: classroom._id, status: 'approved' })
-        .select('firstName lastName dateOfBirth gender allergies status')
-        .populate('parents', 'fullName phone');
-      return { ...classroom.toJSON(), children };
+    // Fetch all children for all classrooms in a single query (no N+1)
+    const classroomIds = classrooms.map(c => c._id);
+    const allChildren = await Child.find({ classroom: { $in: classroomIds }, status: 'approved' })
+      .select('firstName lastName dateOfBirth gender allergies status classroom')
+      .populate('parents', 'fullName phone')
+      .lean();
+
+    // Group children by classroomId
+    const childrenByClassroom = new Map();
+    allChildren.forEach(child => {
+      const key = child.classroom?.toString();
+      if (!childrenByClassroom.has(key)) childrenByClassroom.set(key, []);
+      childrenByClassroom.get(key).push(child);
+    });
+
+    const classroomsWithChildren = classrooms.map(classroom => ({
+      ...classroom,
+      children: childrenByClassroom.get(classroom._id.toString()) || [],
     }));
 
     res.status(200).json({ success: true, data: classroomsWithChildren });

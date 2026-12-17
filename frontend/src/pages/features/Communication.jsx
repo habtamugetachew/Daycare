@@ -36,6 +36,47 @@ function formatTimeLine(dateStr) {
   return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
+function formatLastSeen(dateStr, _tick) {
+  if (!dateStr) return null;
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+  if (isNaN(date.getTime())) return null;
+  if (diffSec < 0 || diffSec < 60) return 'Last seen just now';
+  if (diffSec < 3600) return `Last seen ${Math.floor(diffSec / 60)}m ago`;
+
+  const isToday = now.toDateString() === date.toDateString();
+  const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+  if (isToday) return `Last seen today at ${timeStr}`;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (yesterday.toDateString() === date.toDateString()) {
+    return `Last seen yesterday at ${timeStr}`;
+  }
+
+  const dateStrFormatted = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `Last seen ${dateStrFormatted} at ${timeStr}`;
+}
+
+function formatLastSeenShort(dateStr, _tick) {
+  if (!dateStr) return null;
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+  if (isNaN(date.getTime())) return null;
+  if (diffSec < 0 || diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  const hrs = Math.floor(diffSec / 3600);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 // Label + count for a broadcast group
 function groupLabel(group, count) {
   const labels = {
@@ -62,7 +103,7 @@ function getPriority(p) {
 const INPUT = 'w-full border border-slate-200 dark:border-teal-900/40 rounded-xl px-4 py-2.5 text-sm bg-white dark:bg-[#0d1520] text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500';
 
 // ── Announcement card ────────────────────────────────────────────────────────
-const AnnouncementCard = ({ item, highlighted, innerRef }) => {
+const AnnouncementCard = ({ item, highlighted, innerRef, t }) => {
   const [expanded, setExpanded] = useState(highlighted || false);
 
   useEffect(() => {
@@ -87,7 +128,7 @@ const AnnouncementCard = ({ item, highlighted, innerRef }) => {
         <div className="flex items-center gap-2 flex-wrap">
           {item.priority === 'urgent' && (
             <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
-              🚨 Urgent
+              {t ? t('urgentLabel', '🚨 Urgent') : '🚨 Urgent'}
             </span>
           )}
           <h4 className="font-bold text-slate-800 dark:text-white text-sm">{item.subject}</h4>
@@ -98,7 +139,9 @@ const AnnouncementCard = ({ item, highlighted, innerRef }) => {
       {isLong && (
         <button onClick={() => setExpanded(p => !p)}
           className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold mt-2">
-          {expanded ? 'Show less' : 'Read more'}
+          {expanded
+            ? (t ? t('showLessText', 'Show less') : 'Show less')
+            : (t ? t('readMoreText', 'Read more') : 'Read more')}
         </button>
       )}
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100 dark:border-teal-900/30">
@@ -114,30 +157,51 @@ const AnnouncementCard = ({ item, highlighted, innerRef }) => {
 };
 
 // ── Message thread row ───────────────────────────────────────────────────────
-const ThreadRow = ({ msg, isSelected, onClick, myId, tick }) => {
-  const other = msg.partner || (msg.sender?._id === myId ? msg.recipient : msg.sender);
+const ThreadRow = ({ msg, isSelected, onClick, myId, tick, isOnline, lastSeen, t }) => {
+  const other = msg.partner || (msg.sender?._id?.toString?.() === myId?.toString?.() ? msg.recipient : msg.sender);
   const ts    = msg.latestMessageCreatedAt || msg.updatedAt || msg.createdAt;
-  const isUnread = !msg.isRead && msg.recipient?._id === myId;
+  const isUnread = !msg.isRead && msg.recipient?._id?.toString?.() === myId?.toString?.();
+  const lastSeenLabel = !isOnline && lastSeen ? formatLastSeenShort(lastSeen, tick) : null;
+
   return (
     <button onClick={onClick}
       className={`w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-slate-50 dark:hover:bg-[#162030]/50 transition-colors border-b border-slate-100 dark:border-teal-900/30 last:border-0 ${
         isSelected ? 'bg-indigo-500/5 border-r-2 border-indigo-500' : ''
       }`}>
-      <UserAvatar
-        user={other}
-        avatar={other?.avatar}
-        name={other?.fullName}
-        size="sm"
-        ring={false}
-        className="w-9 h-9 flex-shrink-0 mt-0.5"
-      />
+      <div className="relative flex-shrink-0 mt-0.5">
+        <UserAvatar
+          user={other}
+          avatar={other?.avatar}
+          name={other?.fullName}
+          size="sm"
+          ring={false}
+          className="w-9 h-9"
+        />
+        {isOnline ? (
+          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111c2d] shadow-sm animate-pulse" title="Online" />
+        ) : lastSeen ? (
+          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-500 ring-2 ring-white dark:ring-[#111c2d]" title={formatLastSeen(lastSeen, tick) || 'Offline'} />
+        ) : null}
+      </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <p className={`text-sm truncate ${
-            isUnread ? 'font-bold text-slate-800 dark:text-white' : 'font-medium text-slate-600 dark:text-slate-300'
-          }`}>
-            {other?.fullName || 'Unknown'}
-          </p>
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <p className={`text-sm truncate ${
+              isUnread ? 'font-bold text-slate-800 dark:text-white' : 'font-medium text-slate-600 dark:text-slate-300'
+            }`}>
+              {other?.fullName || 'Unknown'}
+            </p>
+            {isOnline ? (
+              <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full shrink-0 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {t ? t('onlineStatus', 'Online') : 'Online'}
+              </span>
+            ) : lastSeenLabel ? (
+              <span className="text-[9px] font-normal text-slate-400 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-1.5 py-0.5 rounded-full shrink-0">
+                {lastSeenLabel}
+              </span>
+            ) : null}
+          </div>
           <span className="text-[10px] text-slate-400 dark:text-slate-500 flex-shrink-0 tabular-nums">
             {timeAgo(ts, tick)}
           </span>
@@ -147,7 +211,9 @@ const ThreadRow = ({ msg, isSelected, onClick, myId, tick }) => {
           {msg.latestMessageBody || msg.body || msg.subject || '—'}
         </p>
         {msg.priority === 'urgent' && (
-          <span className="text-[9px] font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded-full mt-0.5 inline-block">URGENT</span>
+          <span className="text-[9px] font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded-full mt-0.5 inline-block">
+            {t ? t('urgent', 'URGENT') : 'URGENT'}
+          </span>
         )}
       </div>
       {isUnread && (
@@ -207,7 +273,40 @@ const Communication = () => {
 
   const canAnnounce = ['admin'].includes(user?.role);
 
-  // ── Live timestamp tick ──────────────────────────────────────────────
+  // ── Online presence tracking ─────────────────────────────────────────────
+  // onlineUsers: Set of userIds currently connected
+  // lastSeenMap: Map of userId → ISO date string of last disconnect
+  const [onlineUsers, setOnlineUsers] = useState(new Set());
+  const [lastSeenMap, setLastSeenMap] = useState(new Map());
+
+  // Populate from connectedUsers on mount via a lightweight endpoint
+  useEffect(() => {
+    api.get('/auth/online-users').then(res => {
+      setOnlineUsers(new Set(res.data.onlineIds || []));
+      if (res.data.lastSeenMap) {
+        setLastSeenMap(new Map(Object.entries(res.data.lastSeenMap)));
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Listen for real-time offline events
+  useEffect(() => {
+    if (!socket) return;
+    const handleUserOffline = ({ userId, lastOnline }) => {
+      setOnlineUsers(prev => { const n = new Set(prev); n.delete(userId); return n; });
+      setLastSeenMap(prev => new Map(prev).set(userId, lastOnline));
+    };
+    const handleUserOnline = (userId) => {
+      setOnlineUsers(prev => new Set([...prev, userId]));
+      setLastSeenMap(prev => { const n = new Map(prev); n.delete(userId); return n; });
+    };
+    socket.on('userOffline', handleUserOffline);
+    socket.on('userOnline',  handleUserOnline);
+    return () => {
+      socket.off('userOffline', handleUserOffline);
+      socket.off('userOnline',  handleUserOnline);
+    };
+  }, [socket]);
   // Force sidebar timestamps to re-render every 30 s so labels like "1m"
   // automatically advance to "2m" etc. without a page refresh.
   const [tick, setTick] = useState(0);
@@ -264,6 +363,10 @@ const Communication = () => {
   }, [inbox, sentMessages, user?._id, tick]);
 
   // ── Fetch data ──────────────────────────────────────────────────────────────
+  // Helper: wraps any promise with a max wait so the page never hangs forever
+  const withTimeout = (promise, ms = 8000) =>
+    Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(null), ms))]);
+
   const parseAnnouncements = useCallback((msgs) => {
     const staffRoles = ['admin', 'teacher', 'reception', 'staff'];
     const grouped = new Map();
@@ -288,7 +391,10 @@ const Communication = () => {
 
   const fetchInbox = useCallback(async () => {
     try {
-      const res = await api.get('/messages/inbox');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const res = await api.get('/messages/inbox', { signal: controller.signal });
+      clearTimeout(timer);
       const data = res.data.data || [];
       setInbox(data);
       setUnread(res.data.unreadCount || 0);
@@ -355,8 +461,43 @@ const Communication = () => {
 
     socket.on('newMessage', handleNewMessage);
 
+    // ── Read receipt: update ✓ → ✓✓ when receiver opens the thread ──────────
+    const handleMessageRead = ({ messageId, parentMessageId }) => {
+      // Update inside the open thread
+      setThread(prev => {
+        if (!prev) return prev;
+
+        // Update parent
+        if (prev.parent._id?.toString() === messageId) {
+          return { ...prev, parent: { ...prev.parent, isRead: true } };
+        }
+
+        // Update a reply
+        const updatedReplies = prev.replies.map(r =>
+          r._id?.toString() === messageId ? { ...r, isRead: true } : r
+        );
+        if (updatedReplies !== prev.replies) {
+          return { ...prev, replies: updatedReplies };
+        }
+        return prev;
+      });
+
+      // Also update the inbox thread list row
+      setInbox(prev => prev.map(m =>
+        m._id?.toString() === messageId || m._id?.toString() === parentMessageId
+          ? { ...m, isRead: true }
+          : m
+      ));
+      setSentMessages(prev => prev.map(m =>
+        m._id?.toString() === messageId ? { ...m, isRead: true } : m
+      ));
+    };
+
+    socket.on('messageRead', handleMessageRead);
+
     return () => {
       socket.off('newMessage', handleNewMessage);
+      socket.off('messageRead', handleMessageRead);
     };
   }, [socket, fetchAnnouncements]);
 
@@ -385,42 +526,39 @@ const Communication = () => {
       console.log('[Communication] Fetching contacts for role:', userRole);
       let rawContacts = [];
 
-      // 1. Fetch from /staff/contacts
-      try {
-        const res = await api.get('/staff/contacts');
-        const list = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
-        console.log('[Communication] /api/staff/contacts returned:', list.length);
-        rawContacts.push(...list);
-      } catch (cErr) {
-        console.warn('[Communication] /staff/contacts fetch error:', cErr.message);
-      }
-
-      // 2. For admin and reception, also fetch from /staff/parents to guarantee all parents are loaded
       if (['admin', 'reception'].includes(userRole)) {
-        try {
-          const parentsRes = await api.get('/staff/parents');
-          const parentsList = (parentsRes.data?.data || []).map(p => ({
-            _id: p._id,
-            fullName: p.fullName,
-            email: p.email,
-            phone: p.phone,
-            role: 'parent',
-            avatar: p.avatar
-          }));
-          console.log('[Communication] /api/staff/parents returned:', parentsList.length);
-          rawContacts.push(...parentsList);
-        } catch (pErr) {
-          console.warn('[Communication] /staff/parents fetch error:', pErr.message);
+        // /staff/contacts already returns ALL users (including parents) for admin/reception.
+        // No need for the separate /staff/parents or /staff calls — they added
+        // duplicate data and caused the 341 MB payload on the Communication page.
+        const [contactsRes, staffRes] = await Promise.allSettled([
+          api.get('/staff/contacts'),
+          api.get('/staff'),
+        ]);
+
+        if (contactsRes.status === 'fulfilled') {
+          const list = Array.isArray(contactsRes.value.data?.data) ? contactsRes.value.data.data : (Array.isArray(contactsRes.value.data) ? contactsRes.value.data : []);
+          console.log('[Communication] /api/staff/contacts returned:', list.length);
+          rawContacts.push(...list);
+        } else {
+          console.warn('[Communication] /staff/contacts fetch error:', contactsRes.reason?.message);
         }
 
-        // 3. Also fetch all staff members from /staff
-        try {
-          const staffRes = await api.get('/staff');
-          const staffList = staffRes.data?.data || [];
+        if (staffRes.status === 'fulfilled') {
+          const staffList = staffRes.value.data?.data || [];
           console.log('[Communication] /api/staff returned:', staffList.length);
           rawContacts.push(...staffList);
-        } catch (sErr) {
-          console.warn('[Communication] /staff fetch error:', sErr.message);
+        } else {
+          console.warn('[Communication] /staff fetch error:', staffRes.reason?.message);
+        }
+      } else {
+        // Non-admin roles only need the single /staff/contacts call
+        try {
+          const res = await api.get('/staff/contacts');
+          const list = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+          console.log('[Communication] /api/staff/contacts returned:', list.length);
+          rawContacts.push(...list);
+        } catch (cErr) {
+          console.warn('[Communication] /staff/contacts fetch error:', cErr.message);
         }
       }
 
@@ -456,13 +594,16 @@ const Communication = () => {
   useEffect(() => {
     const init = async () => {
       setLoading(true);
+      // Wrap each call with an 8s client-side timeout so the page never
+      // spins forever when Atlas is slow — it shows empty state instead.
       await Promise.all([
-        fetchInbox(),
-        canAnnounce ? fetchAnnouncements() : Promise.resolve(),
-        fetchSent(),
-        fetchContacts()
+        withTimeout(fetchInbox()),
+        canAnnounce ? withTimeout(fetchAnnouncements()) : Promise.resolve(),
+        withTimeout(fetchSent()),
       ]);
       setLoading(false);
+      // Fetch contacts after page is visible (non-blocking)
+      fetchContacts();
     };
     init();
   }, [fetchAnnouncements, fetchInbox, fetchSent, fetchContacts, canAnnounce]);
@@ -514,9 +655,21 @@ const Communication = () => {
     setError('');
     try {
       const res = await api.get(`/messages/${msg._id}/thread`);
+      const { parent, replies } = res.data.data;
       setThread(res.data.data);
       setInbox(prev => prev.map(m => m._id === msg._id ? { ...m, isRead: true } : m));
       setUnread(prev => Math.max(0, prev - (msg.isRead ? 0 : 1)));
+
+      // Mark all unread messages in this thread as read (receiver side)
+      // The backend already marks them in getThread, but we also call PUT
+      // for each so the socket receipt fires to the sender
+      const myId = user?._id?.toString?.();
+      const toMark = [parent, ...replies].filter(m => {
+        const recipientId = m.recipient?._id?.toString?.() || m.recipient?.toString?.();
+        return recipientId === myId && !m.isRead;
+      });
+      // Fire-and-forget in parallel — don't await so UI stays fast
+      toMark.forEach(m => api.put(`/messages/${m._id}/read`).catch(() => {}));
     } catch {
       setError('Could not load message thread.');
     } finally {
@@ -558,12 +711,14 @@ const Communication = () => {
 
   const handleReply = async (e) => {
     e.preventDefault();
-    if (!replyBody.trim() || !thread) return;
+    if ((!replyBody.trim() && !attachment) || !thread) return;
     setError('');
     try {
-      const recipientId = thread.parent.sender?._id === user?._id
-        ? thread.parent.recipient?._id
-        : thread.parent.sender?._id;
+      const senderId    = thread.parent.sender?._id?.toString?.() || thread.parent.sender?.toString?.();
+      const myId        = user?._id?.toString?.();
+      const recipientId = senderId === myId
+        ? (thread.parent.recipient?._id?.toString?.() || thread.parent.recipient?.toString?.())
+        : senderId;
 
       const formData = new FormData();
       formData.append('recipientId', recipientId);
@@ -582,8 +737,9 @@ const Communication = () => {
       await Promise.all([fetchInbox(), fetchSent()]);
       openThread(selected);
       setTimeout(() => setSuccess(''), 2000);
-    } catch {
-      setError('Failed to send reply.');
+    } catch (err) {
+      console.error('handleReply error:', err?.response?.data || err.message);
+      setError(err?.response?.data?.message || 'Failed to send reply.');
     }
   };
 
@@ -1023,11 +1179,19 @@ const Communication = () => {
                 onChange={e => setCompose({ ...compose, recipientId: e.target.value })}
                 className={INPUT}>
                 <option value="">{t('selectRecipient', 'Select recipient…')}</option>
-                {contacts.map(c => (
-                  <option key={c._id} value={c._id}>
-                    {c.fullName} ({c.role})
-                  </option>
-                ))}
+                {contacts.map(c => {
+                  const pid = c._id?.toString?.();
+                  const isOnline = pid && onlineUsers.has(pid);
+                  const lastSeen = pid && (lastSeenMap.get(pid) || c.lastOnline || c.updatedAt);
+                  const statusLabel = isOnline
+                    ? `🟢 ${t('onlineStatus', 'Online')}`
+                    : (lastSeen ? `⚪ ${formatLastSeenShort(lastSeen, tick)}` : '');
+                  return (
+                    <option key={c._id} value={c._id}>
+                      {c.fullName} ({c.role}) {statusLabel ? `— ${statusLabel}` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1371,16 +1535,25 @@ const Communication = () => {
                           msg.subject?.toLowerCase().includes(q)
                         );
                       })
-                      .map(msg => (
-                        <ThreadRow
-                          key={msg._id}
-                          msg={msg}
-                          isSelected={selected?._id === msg._id}
-                          onClick={() => openThread(msg)}
-                          myId={user?._id}
-                          tick={tick}
-                        />
-                      ))}
+                      .map(msg => {
+                        const other = msg.partner || getPartner(msg) || (msg.sender?._id === user?._id ? msg.recipient : msg.sender);
+                        const otherId = other?._id?.toString?.();
+                        const isPartnerOnline = otherId ? onlineUsers.has(otherId) : false;
+                        const partnerLastSeen = otherId ? (lastSeenMap.get(otherId) || other?.lastOnline || other?.updatedAt) : null;
+                        return (
+                          <ThreadRow
+                            key={msg._id}
+                            msg={msg}
+                            isSelected={selected?._id === msg._id}
+                            onClick={() => openThread(msg)}
+                            myId={user?._id}
+                            tick={tick}
+                            isOnline={isPartnerOnline}
+                            lastSeen={partnerLastSeen}
+                            t={t}
+                          />
+                        );
+                      })}
                   </div>
                 )}
               </div>
@@ -1403,23 +1576,50 @@ const Communication = () => {
                   <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-700/50 flex items-center justify-between gap-4 flex-shrink-0 bg-white dark:bg-[#111c2d]">
                     <div className="flex items-center gap-3 min-w-0">
                       {(() => {
-                        const partner = thread.parent.sender?._id === user?._id ? thread.parent.recipient : thread.parent.sender;
+                        const myIdStr = user?._id?.toString?.() || user?.id?.toString?.();
+                        const senderIdStr = thread.parent.sender?._id?.toString?.() || thread.parent.sender?.toString?.();
+                        const partner = senderIdStr === myIdStr ? thread.parent.recipient : thread.parent.sender;
+                        const pid = partner?._id?.toString?.() || (typeof partner === 'string' ? partner : null);
+                        const isOnline = pid && onlineUsers.has(pid);
+                        const lastSeen = pid && (lastSeenMap.get(pid) || partner?.lastOnline || partner?.updatedAt);
+
                         return (
                           <>
-                            <UserAvatar
-                              user={partner}
-                              avatar={partner?.avatar}
-                              name={partner?.fullName}
-                              size="md"
-                              ring="ring-2 ring-teal-500/20"
-                            />
+                            <div className="relative flex-shrink-0">
+                              <UserAvatar
+                                user={partner}
+                                avatar={partner?.avatar}
+                                name={partner?.fullName}
+                                size="md"
+                                ring="ring-2 ring-teal-500/20"
+                              />
+                              {isOnline ? (
+                                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111c2d] shadow-sm animate-pulse" title="Online" />
+                              ) : (
+                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-500 ring-2 ring-white dark:ring-[#111c2d]" title={formatLastSeen(lastSeen, tick) || 'Offline'} />
+                              )}
+                            </div>
                             <div className="min-w-0">
                               <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate">
                                 {partner?.fullName || 'User'}
                               </h3>
-                              <p className="text-[10px] uppercase tracking-widest text-slate-400 dark:text-slate-400 mt-0.5 capitalize">
-                                {partner?.role || 'Member'}
-                              </p>
+                              <div className="flex items-center gap-2 mt-0.5 text-xs flex-wrap">
+                                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 capitalize">
+                                  {partner?.role || 'Member'}
+                                </span>
+                                <span className="text-slate-300 dark:text-slate-600">•</span>
+                                {isOnline ? (
+                                  <span className="flex items-center gap-1.5 text-emerald-500 font-semibold text-xs">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
+                                    {t('onlineStatus', 'Online')}
+                                  </span>
+                                ) : (
+                                  <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-xs">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+                                    <span>{formatLastSeen(lastSeen, tick) || t('offline', 'Offline')}</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </>
                         );
@@ -1443,14 +1643,11 @@ const Communication = () => {
                       </div>
 
                       {[thread.parent, ...thread.replies].map(message => {
-                        // Robust "mine" detection — compare by ID, email, or name as fallbacks
+                        // Determine if this message was sent by the current user
                         const senderId = message.sender?._id?.toString?.() || message.sender?.toString?.() || '';
                         const myId = user?._id?.toString?.() || '';
-                        const mine = (
-                          (myId && senderId && senderId === myId) ||
-                          (user?.email && message.sender?.email && message.sender.email === user.email) ||
-                          (user?.fullName && message.sender?.fullName && message.sender.fullName === user.fullName)
-                        );
+                        const mine = !!(myId && senderId && senderId === myId)
+                          || !!(user?.email && message.sender?.email && message.sender.email === user.email);
                         const timeStr = new Date(message.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
                         const senderName = message.sender?.fullName || 'Unknown';
 
@@ -1484,14 +1681,82 @@ const Communication = () => {
                                   }`}
                               >
                                 {/* Message body */}
-                                <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
-                                  {message.body}
-                                </p>
+                                {message.body ? (
+                                  <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
+                                    {message.body}
+                                  </p>
+                                ) : null}
+
+                                {/* Attachment */}
+                                {message.attachment?.url && (() => {
+                                  // Derive backend origin: strip /api suffix if present
+                                  const envBase = import.meta.env.VITE_API_BASE_URL || '';
+                                  const API_BASE = envBase
+                                    ? envBase.replace(/\/api\/?$/, '').replace(/\/$/, '')
+                                    : 'http://localhost:5000';
+                                  const fileUrl = message.attachment.url.startsWith('http')
+                                    ? message.attachment.url
+                                    : `${API_BASE}${message.attachment.url}`;
+                                  const isImage = message.attachment.mimeType?.startsWith('image/');
+                                  const isPdf   = message.attachment.mimeType === 'application/pdf';
+                                  const sizeKB  = message.attachment.size ? Math.ceil(message.attachment.size / 1024) : null;
+
+                                  return (
+                                    <div className={`mt-2 ${message.body ? 'pt-2 border-t' : ''} ${mine ? 'border-teal-400/40' : 'border-slate-200 dark:border-slate-600/40'}`}>
+                                      {isImage ? (
+                                        /* ── Image preview ── */
+                                        <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="block">
+                                          <img
+                                            src={fileUrl}
+                                            alt={message.attachment.fileName}
+                                            className="max-w-[220px] max-h-[180px] rounded-xl object-cover border border-white/20 shadow-md hover:opacity-90 transition"
+                                            onError={e => { e.currentTarget.style.display = 'none'; }}
+                                          />
+                                          {sizeKB && (
+                                            <span className={`text-[9px] mt-0.5 block ${mine ? 'text-teal-100' : 'text-slate-400'}`}>
+                                              {message.attachment.fileName} · {sizeKB} KB
+                                            </span>
+                                          )}
+                                        </a>
+                                      ) : (
+                                        /* ── File download chip ── */
+                                        <a
+                                          href={fileUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          download={message.attachment.fileName}
+                                          className={`flex items-center gap-2 px-3 py-2 rounded-xl transition ${
+                                            mine
+                                              ? 'bg-teal-400/20 hover:bg-teal-400/30 text-white'
+                                              : 'bg-slate-100 dark:bg-slate-700/50 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          <span className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center ${
+                                            mine ? 'bg-teal-400/30' : 'bg-slate-200 dark:bg-slate-600'
+                                          }`}>
+                                            <i className={`bx ${isPdf ? 'bxs-file-pdf text-rose-400' : 'bxs-file text-slate-400'} text-lg`} />
+                                          </span>
+                                          <div className="flex flex-col min-w-0">
+                                            <span className="text-[11px] font-semibold truncate max-w-[150px]">
+                                              {message.attachment.fileName}
+                                            </span>
+                                            {sizeKB && (
+                                              <span className={`text-[9px] ${mine ? 'text-teal-100' : 'text-slate-400'}`}>
+                                                {sizeKB} KB · {t('attachedLabel', 'Attached')}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <i className={`bx bx-download ml-auto text-base ${mine ? 'text-teal-100' : 'text-slate-400'}`} />
+                                        </a>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 {/* Time + read tick */}
                                 <div className={`flex items-center justify-end gap-1 mt-1 ${mine ? 'text-teal-100' : 'text-slate-400 dark:text-slate-500'}`}>
                                   <span className="text-[10px]">{timeStr}</span>
-                                  {mine && (
+                                  {mine && senderId && (
                                     <i className={`bx ${message.isRead ? 'bx-check-double text-sky-300' : 'bx-check'} text-[13px] leading-none`} />
                                   )}
                                 </div>
@@ -1520,25 +1785,74 @@ const Communication = () => {
 
                   {/* Fixed reply bar */}
                   <div className="border-t border-slate-200 dark:border-slate-700/50 p-3 flex-shrink-0 bg-white dark:bg-[#111c2d]">
+                    {/* Attachment preview chip — shown above the input row */}
+                    {attachment && (
+                      <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-700/40 w-fit max-w-full">
+                        {/* Icon: image vs generic file */}
+                        {attachment.type?.startsWith('image/') ? (
+                          <img
+                            src={URL.createObjectURL(attachment)}
+                            alt="preview"
+                            className="w-8 h-8 rounded-lg object-cover flex-shrink-0 border border-teal-200 dark:border-teal-700"
+                          />
+                        ) : (
+                          <span className="flex-shrink-0 w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-800/40 flex items-center justify-center">
+                            <i className="bx bx-file text-teal-600 dark:text-teal-400 text-base" />
+                          </span>
+                        )}
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[180px]">
+                            {attachment.name}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {Math.ceil(attachment.size / 1024)} KB
+                          </span>
+                        </div>
+                        {/* Remove button */}
+                        <button
+                          type="button"
+                          onClick={() => setAttachment(null)}
+                          className="ml-1 flex-shrink-0 w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 hover:bg-rose-100 dark:hover:bg-rose-500/20 hover:text-rose-500 text-slate-500 flex items-center justify-center transition"
+                          title="Remove attachment"
+                        >
+                          <i className="bx bx-x text-xs" />
+                        </button>
+                      </div>
+                    )}
+
                     <form onSubmit={handleReply} className="flex items-center gap-2">
-                      <label className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-[#0d1520] p-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition cursor-pointer flex-shrink-0">
-                        <input type="file" className="hidden" onChange={e => setAttachment(e.target.files?.[0] || null)} />
+                      {/* Paperclip button — teal when file is selected */}
+                      <label className={`rounded-xl border p-2.5 transition cursor-pointer flex-shrink-0 ${
+                        attachment
+                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-[#0d1520] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                      }`}>
+                        <input
+                          type="file"
+                          className="hidden"
+                          onChange={e => setAttachment(e.target.files?.[0] || null)}
+                        />
                         <i className="bx bx-paperclip text-base" />
                       </label>
+
                       <div className="flex flex-col gap-1 flex-1">
                         <textarea
                           value={replyBody}
                           onChange={e => setReplyBody(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              if (replyBody.trim() || attachment) {
+                                handleReply(e);
+                              }
+                            }
+                          }}
                           placeholder={t('typeMessage', 'Type your message...')}
                           rows={1}
                           className="w-full min-h-[38px] resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0d1520] px-3 py-2 text-sm text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                         />
-                        {attachment && (
-                          <div className="text-[10px] text-slate-400">
-                            Attached: {attachment.name} ({Math.ceil(attachment.size / 1024)} KB)
-                          </div>
-                        )}
                       </div>
+
                       <button
                         type="submit"
                         disabled={!replyBody.trim() && !attachment}

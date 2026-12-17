@@ -5,32 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/useLanguage';
 import { useSettings } from '../../context/SettingsContext';
 
-const normalizeDateOfBirth = (value) => {
-  if (value === null || value === undefined || value === '') return '';
-
-  const raw = String(value).trim();
-  if (!raw) return '';
-
-  const isoMatch = /^\d{4}-\d{2}-\d{2}$/.test(raw);
-  if (isoMatch) return raw;
-
-  const slashMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(raw);
-  if (slashMatch) {
-    const [, day, month, year] = slashMatch;
-    const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const parsed = new Date(`${iso}T00:00:00`);
-    return Number.isNaN(parsed.getTime()) ? raw : iso;
-  }
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return raw;
-  return parsed.toISOString().split('T')[0];
-};
-
 const getChildAge = (dobString) => {
-  const normalized = normalizeDateOfBirth(dobString);
-  if (!normalized) return null;
-  const dob = new Date(`${normalized}T00:00:00`);
+  const dob = new Date(dobString);
   if (Number.isNaN(dob.getTime())) return null;
   const now = new Date();
   if (dob > now) return null;
@@ -79,7 +55,6 @@ const ParentDashboard = () => {
           paymentsRes,
           reportsRes,
           apptsRes,
-          msgRes,
           mealsRes,
           attendanceRes
         ] = await Promise.all([
@@ -87,21 +62,18 @@ const ParentDashboard = () => {
             console.warn('⚠️ /children failed:', err.message);
             return { data: { data: [] } };
           }),
-          api.get('/payments').catch(err => {
-            console.warn('⚠️ /payments failed:', err.message);
-            return { data: { data: [] } };
+          api.get('/payments/summary').catch(err => {
+            console.warn('⚠️ /payments/summary failed:', err.message);
+            return { data: { stats: {}, data: [] } };
           }),
-          api.get('/reports').catch(err => {
+          // Fetch only today's report (limit=1) instead of full history
+          api.get('/reports?limit=1').catch(err => {
             console.warn('⚠️ /reports failed:', err.message);
             return { data: { data: [] } };
           }),
           api.get('/appointments/upcoming').catch(err => {
             console.warn('⚠️ /appointments/upcoming failed:', err.message);
             return { data: { data: [] } };
-          }),
-          api.get('/messages/unread-count').catch(err => {
-            console.warn('⚠️ /messages/unread-count failed:', err.message);
-            return { data: { count: 0 } };
           }),
           api.get('/meals').catch(err => {
             console.warn('⚠️ /meals failed:', err.message);
@@ -117,8 +89,6 @@ const ParentDashboard = () => {
         setPayments(paymentsRes.data?.data || []);
         setReports(reportsRes.data?.data || []);
         setAppointments(apptsRes.data?.data || []);
-        // API returns { success, count } — normalise to unreadCount
-        setMessages({ unreadCount: msgRes.data?.count ?? msgRes.data?.unreadCount ?? 0 });
         setMeals(mealsRes.data?.data || []);
         setAttendance(attendanceRes.data?.data || { records: [], summary: {} });
       } catch (err) {
@@ -152,18 +122,21 @@ const ParentDashboard = () => {
   const unpaidChildrenList = children.filter(c => unpaidChildrenIds.has(c._id));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
 
-      {/* ── Welcome ──────────────────────────────────────────── */}
-      <div>
-        <h2 className="text-2xl font-bold text-slate-800 dark:text-white">
-          {t('welcome')}, {user?.fullName?.split(' ')[0]} 👋
-        </h2>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-          {new Date().toLocaleDateString('en-US', {
-            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-          })}
-        </p>
+      {/* ══ HERO BANNER ════════════════════════════════════════════════════════ */}
+      <div className="hero-gradient relative overflow-hidden rounded-2xl p-6 sm:p-8 shadow-2xl">
+        <div className="pointer-events-none absolute -top-16 -right-16 w-64 h-64 rounded-full bg-white/5 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-12 -left-12 w-48 h-48 rounded-full bg-white/5 blur-3xl" />
+        <div className="relative">
+          <p className="text-violet-300 text-xs font-semibold uppercase tracking-widest mb-1">Parent Portal</p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+            {t('welcome','Welcome')}, {user?.fullName?.split(' ')[0]}! 👋
+          </h1>
+          <p className="text-slate-300 text-sm mt-1.5">
+            {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+          </p>
+        </div>
       </div>
 
       {/* ── Error banner ─────────────────────────────────────── */}
@@ -260,43 +233,19 @@ const ParentDashboard = () => {
       {/* ── Summary stat strip ───────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {[
-          {
-            label: t('myChildren'),
-            value: children.length,
-            icon: 'bx-child',
-            color: 'indigo',
-            path: '/dashboard/parent/profile-card'
-          },
-          {
-            label: t('present'),
-            value: attendance.summary?.present ?? attendance.records?.filter(r => r.status === 'present').length ?? 0,
-            icon: 'bx-user-check',
-            color: 'emerald',
-            path: '/dashboard/parent/attendance'
-          },
-          !isFreeMode && {
-            label: t('pending'),
-            value: pendingPayments.length,
-            icon: 'bx-receipt',
-            color: pendingPayments.length > 0 ? 'amber' : 'slate',
-            path: '/dashboard/parent/invoices'
-          },
-          {
-            label: t('upcomingAppointments'),
-            value: appointments.length,
-            icon: 'bx-calendar',
-            color: 'cyan',
-            path: '/dashboard/parent/appointments'
-          }
+          { label: t('myChildren'), value: children.length, icon: 'bx-child', path: '/dashboard/parent/profile-card' },
+          { label: t('present'), value: attendance.summary?.present ?? attendance.records?.filter(r => r.status === 'present').length ?? 0, icon: 'bx-user-check', path: '/dashboard/parent/attendance' },
+          !isFreeMode && { label: t('pending'), value: pendingPayments.length, icon: 'bx-receipt', path: '/dashboard/parent/invoices' },
+          { label: t('upcomingAppointments'), value: appointments.length, icon: 'bx-calendar', path: '/dashboard/parent/appointments' }
         ].filter(Boolean).map(s => (
-          <Link
-            key={s.label}
-            to={s.path}
-            className={`bg-card rounded-2xl border border-glass p-3.5 sm:p-4 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]`}
-          >
-            <i className={`bx ${s.icon} text-xl`} style={{ color: 'var(--primary-light)' }} />
-            <p className="text-xl sm:text-2xl font-bold text-primary mt-1.5 sm:mt-2">{s.value}</p>
-            <p className="text-xs text-muted truncate">{s.label}</p>
+          <Link key={s.label} to={s.path}
+            className="group relative overflow-hidden rounded-2xl bg-white dark:bg-[#111c2d] border border-slate-200 dark:border-slate-800 p-4 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+            <div className="accent-bar absolute top-0 left-0 right-0 h-1 rounded-t-2xl" />
+            <div className="accent-badge w-9 h-9 rounded-xl flex items-center justify-center mt-1 shadow-lg">
+              <i className={`bx ${s.icon} text-white text-lg`} />
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-white mt-3">{s.value}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{s.label}</p>
           </Link>
         ))}
       </div>
@@ -304,17 +253,15 @@ const ParentDashboard = () => {
       {/* ── My Children cards ────────────────────────────────── */}
       <div>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-3">
-          <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-            <i className="bx bx-child text-indigo-400" /> {t('myChildren')}
-          </h3>
+          <div className="flex items-center gap-3">
+            <div className="att-icon w-9 h-9 rounded-xl flex items-center justify-center shadow-lg">
+              <i className="bx bx-child text-white text-lg" />
+            </div>
+            <h3 className="font-bold text-slate-800 dark:text-white text-lg">{t('myChildren')}</h3>
+          </div>
           <button
-            onClick={() => {
-              setShowRegisterForm(prev => !prev);
-              setCreateError('');
-              setCreateSuccess('');
-            }}
-            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 text-white px-4 py-2 text-xs font-semibold transition hover:bg-indigo-600"
-          >
+            onClick={() => { setShowRegisterForm(prev => !prev); setCreateError(''); setCreateSuccess(''); }}
+            className="inline-flex items-center gap-2 rounded-xl btn-primary px-4 py-2 text-xs font-semibold transition shadow-lg">
             <i className="bx bx-plus" />
             {showRegisterForm ? t('cancel') : t('registerChild')}
           </button>
@@ -429,10 +376,7 @@ const ParentDashboard = () => {
                   <input
                     type="date"
                     value={childForm.dateOfBirth}
-                    onChange={e => setChildForm(prev => ({
-                      ...prev,
-                      dateOfBirth: normalizeDateOfBirth(e.target.value)
-                    }))}
+                    onChange={e => setChildForm(prev => ({ ...prev, dateOfBirth: e.target.value }))}
                     className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200"
                   />
                 </label>
@@ -505,7 +449,7 @@ const ParentDashboard = () => {
                 <button
                   type="submit"
                   disabled={createLoading}
-                  className="inline-flex items-center justify-center rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-600 disabled:cursor-not-allowed disabled:bg-indigo-300"
+                  className="inline-flex items-center justify-center rounded-2xl btn-primary px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {createLoading ? t('registering') : t('registerChild')}
                 </button>
@@ -540,7 +484,7 @@ const ParentDashboard = () => {
                 >
                   {/* Header row */}
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-xl font-bold shadow flex-shrink-0">
+                    <div className="action-icon w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold shadow flex-shrink-0">
                       {child.firstName?.charAt(0) || '?'}
                     </div>
                     <div className="flex-1 min-w-0">

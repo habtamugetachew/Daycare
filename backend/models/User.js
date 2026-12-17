@@ -59,13 +59,21 @@ const userSchema = new mongoose.Schema(
     },
     approvalStatus: {
       type: String,
-      enum: ['pending', 'approved', 'disapproved'],
+      enum: ['pending', 'approved', 'disapproved', 'resubmitted'],
       default: 'pending'
     },
     approvalNote: {
       type: String,
       trim: true,
       default: ''
+    },
+    isBlocked: {
+      type: Boolean,
+      default: false
+    },
+    lastOnline: {
+      type: Date,
+      default: null
     },
     emergencyContact: {
       name: { type: String, trim: true, default: '' },
@@ -93,6 +101,12 @@ const userSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+// ── Indexes ────────────────────────────────────────────────
+// Speeds up: role-based countDocuments in admin-stats,
+// staff/contacts lookups, and approval-status filters.
+userSchema.index({ role: 1 });
+userSchema.index({ role: 1, approvalStatus: 1 });
 
 // Hash password before saving (only if password is set and modified)
 userSchema.pre('save', async function (next) {

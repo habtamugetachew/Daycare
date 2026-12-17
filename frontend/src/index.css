@@ -7,7 +7,7 @@
 /* ── Base ── */
 body {
   margin: 0;
-  font-family: 'Inter', 'Poppins', sans-serif;
+  font-family: var(--font-family, 'Inter', 'Poppins', sans-serif);
   background-color: var(--bg);
   color: var(--text);
   overflow-x: hidden;

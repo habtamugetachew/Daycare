@@ -42,5 +42,7 @@ const teacherAttendanceSchema = new mongoose.Schema({
 
 // Compound index to ensure one record per teacher per day
 teacherAttendanceSchema.index({ teacher: 1, date: 1 }, { unique: true });
+// Standalone date index for the range query in getTodayAttendance
+teacherAttendanceSchema.index({ date: 1 });
 
 module.exports = mongoose.model('TeacherAttendance', teacherAttendanceSchema);

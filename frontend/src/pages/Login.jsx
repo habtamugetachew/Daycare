@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/useLanguage';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -25,6 +25,7 @@ const Login = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [retryCountdown, setRetryCountdown] = useState(null); // kept for UI compat, always null locally
   const googleBtnRef = useRef(null);
 
   // Sync theme changes with DOM
@@ -131,8 +132,17 @@ const Login = () => {
     import('../pages/dashboards/ReceptionDashboard').catch(() => {});
   };
 
+  // Clears any running retry countdown (no-op locally — kept for safety)
+  const clearRetry = () => {
+    setRetryCountdown(null);
+  };
+
+  // scheduleRetry removed — server runs locally and is always available.
+  // Network errors now show a plain message instead of an auto-retry loop.
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    clearRetry();
     setErrorMsg('');
 
     if (!email || !password) {
@@ -147,9 +157,9 @@ const Login = () => {
         console.error('Login failed:', result);
         const msg = result.status === 401
           ? `❌ ${result.message} — try resetting your password.`
-          : `❌ ${result.message}`;
+          : `❌ ${result.message || 'Login failed. Please try again.'}`;
         setErrorMsg(msg);
-        setPassword(''); // clear password field
+        setPassword('');
       } else if (result.user) {
         redirectUser(result.user.role);
       }
@@ -200,11 +210,20 @@ const Login = () => {
               ? 'linear-gradient(135deg, #2a7a7a, #1a5c5c)'
               : 'linear-gradient(135deg, var(--primary), var(--primary-dark))'
           }}>
-          <div className="ministry-logo w-20 h-20 mx-auto mb-4 bg-white/15 border border-white/30 rounded-2xl flex items-center justify-center p-2 shadow-lg">
+          <div className="ministry-logo w-20 h-20 mx-auto mb-4 rounded-2xl shadow-lg"
+            style={{
+              background: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '8px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.28), 0 1px 4px rgba(0,0,0,0.18)',
+              flexShrink: 0,
+            }}>
             <img
-              src="/assets/optimized/icon.webp"
-              alt="Logo"
-              className="w-full h-full object-contain rounded-lg"
+              src="/assets/optimized/mint-logo.webp"
+              alt="MiNT Daycare Logo"
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', borderRadius: '6px' }}
             />
           </div>
           <h1 className="text-white text-2xl font-black tracking-tight m-0 mb-1">{t('welcomeBack')}</h1>
@@ -230,6 +249,22 @@ const Login = () => {
             <div className="p-4 mb-4 rounded-xl text-xs leading-relaxed border text-left font-semibold"
               style={{ background: 'var(--danger-light)', color: 'var(--danger)', borderColor: 'var(--danger-border)' }}>
               {errorMsg}
+              {retryCountdown !== null && (
+                <div className="mt-2 flex items-center gap-2">
+                  <div className="flex-grow h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(0,0,0,0.12)' }}>
+                    <div
+                      className="h-full rounded-full transition-all duration-1000"
+                      style={{
+                        width: `${(retryCountdown / 5) * 100}%`,
+                        background: 'var(--danger)'
+                      }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-bold shrink-0" style={{ color: 'var(--danger)' }}>
+                    Retrying in {retryCountdown}s…
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -383,10 +418,10 @@ const Login = () => {
 
             <Link
               to="/"
-              className="block text-center text-[13px] font-semibold hover:underline mt-4"
-              style={{ color: theme === 'dark' ? '#ffffff' : 'var(--primary-light)' }}
+              className="flex items-center justify-center gap-1 text-[13px] font-semibold hover:underline mt-4"
+              style={{ color: 'var(--primary-light)' }}
             >
-              &#8592; {t('navHome')}
+              ← {t('navHome')}
             </Link>
           </form>
         </div>

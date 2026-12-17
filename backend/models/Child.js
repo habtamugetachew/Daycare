@@ -106,4 +106,12 @@ childSchema.virtual('age').get(function () {
   return Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
 });
 
+// ── Indexes ────────────────────────────────────────────────
+// Critical for parent dashboard: query children by parent array
+childSchema.index({ parents: 1 });
+// Teacher classroom queries
+childSchema.index({ classroom: 1, status: 1 });
+// Status-only filter (admin/reception listing)
+childSchema.index({ status: 1 });
+
 module.exports = mongoose.model('Child', childSchema);

@@ -8,31 +8,8 @@ import { validatePhonePair } from '../../utils/phoneValidation';
 import { usePhoneAvailability } from '../../hooks/usePhoneAvailability';
 
 /* ── age validator ─────────────────────────────────────── */
-const normalizeDateOfBirth = (value) => {
-  if (value === null || value === undefined || value === '') return '';
-
-  const raw = String(value).trim();
-  if (!raw) return '';
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-
-  const slashMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(raw);
-  if (slashMatch) {
-    const [, day, month, year] = slashMatch;
-    const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const parsed = new Date(`${iso}T00:00:00`);
-    return Number.isNaN(parsed.getTime()) ? raw : iso;
-  }
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return raw;
-  return parsed.toISOString().split('T')[0];
-};
-
 const getChildAge = (dob) => {
-  const normalized = normalizeDateOfBirth(dob);
-  if (!normalized) return null;
-  const d = new Date(`${normalized}T00:00:00`);
+  const d = new Date(dob);
   if (Number.isNaN(d.getTime()) || d > new Date()) return null;
   let y = new Date().getFullYear() - d.getFullYear();
   const m = new Date().getMonth() - d.getMonth();
@@ -57,23 +34,6 @@ const EMPTY_PARENT = {
   parentOrganization: '', parentPassword: '',
   emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelationship: '',
 };
-
-const validateIdImage = (file, side) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      const response = await api.post('/auth/validate-id', {
-        side,
-        imageBase64: reader.result,
-      });
-      resolve({ valid: response.data?.valid !== false, reason: response.data?.reason });
-    } catch (error) {
-      reject(error);
-    }
-  };
-  reader.onerror = () => reject(new Error('Unable to read ID image.'));
-  reader.readAsDataURL(file);
-});
 
 /* ─── Single child card (Step 1) ──────────────────────── */
 const ChildCard = ({ child, index, total, onChange, onRemove, t, locale, error }) => {
@@ -116,7 +76,7 @@ const ChildCard = ({ child, index, total, onChange, onRemove, t, locale, error }
         </div>
         <div>
           <label className={LBL}>{t('dateOfBirth')}</label>
-          <input type="date" value={normalizeDateOfBirth(child.dateOfBirth)} onChange={(e) => onChange(child.id, 'dateOfBirth', normalizeDateOfBirth(e.target.value))}
+          <input type="date" value={child.dateOfBirth} onChange={set('dateOfBirth')}
             className={`${INP} [color-scheme:light] dark:[color-scheme:dark]`} />
         </div>
         <div>
@@ -155,7 +115,6 @@ const RegisterChild = () => {
   const [parent, setParent]     = useState(EMPTY_PARENT);
   const [phoneErrors, setPhoneErrors] = useState({ parentPhone: '', emergencyContactPhone: '' });
   const [loading, setLoading]   = useState(false);
-  const [verifyingId, setVerifyingId] = useState(false);
 
   /* ── Existing parents dropdown ──────────────────────── */
   const [registeredParents, setRegisteredParents] = useState([]);
@@ -343,24 +302,6 @@ const RegisterChild = () => {
       setPhoneErrors({ parentPhone: primaryError, emergencyContactPhone: emergencyError });
       setError('Please fix the phone number errors before submitting.');
       return;
-    }
-
-    setVerifyingId(true);
-    try {
-      const [frontResult, backResult] = await Promise.all([
-        validateIdImage(idFrontFile, 'front'),
-        validateIdImage(idBackFile, 'back'),
-      ]);
-      const invalidResult = [frontResult, backResult].find(result => !result.valid);
-      if (invalidResult) {
-        setError(invalidResult.reason || 'Parent ID verification failed. Please upload clear images of both sides.');
-        return;
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || 'Unable to verify the parent ID. Please try again.');
-      return;
-    } finally {
-      setVerifyingId(false);
     }
 
     setLoading(true);
@@ -881,12 +822,10 @@ const RegisterChild = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={loading || verifyingId || !isEmailVerified || !idFrontFile || !idBackFile || hasPhoneError}
+                    disabled={loading || !isEmailVerified || !idFrontFile || !idBackFile || hasPhoneError}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#00ADB5] hover:bg-[#009aa1] text-white font-semibold text-sm px-8 py-2.5 transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {verifyingId
-                      ? <><i className="bx bx-loader-alt animate-spin text-lg" /> {lx('Verifying ID…', 'መታወቂያ በማረጋገጥ ላይ…', 'Eenyummaa mirkaneessaa…', 'መንነት ይረጋገጽ ኣሎ…')}</>
-                      : loading
+                    {loading
                       ? <><i className="bx bx-loader-alt animate-spin text-lg" /> {t('registering')}</>
                       : <><i className="bx bx-check text-lg" />
                         {children.length === 1 ? t('submitRegistration') : `Submit ${children.length} + Parent`}

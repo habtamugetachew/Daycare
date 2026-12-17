@@ -62,14 +62,16 @@ const SleepNaps = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [cr, nr] = await Promise.all([
+      const [cr, nr] = await Promise.allSettled([
         api.get('/children'),
         api.get('/attendance/today'),
       ]);
-      setChildren(cr.data.data);
-      setRecords(nr.data.data?.records || []);
-    } catch { setError('Failed to load data.'); }
-    finally   { setLoading(false); }
+      if (cr.status === 'fulfilled') setChildren(cr.value.data?.data || []);
+      if (nr.status === 'fulfilled') setRecords(nr.value.data?.data?.records || []);
+      if (cr.status === 'rejected' && nr.status === 'rejected') {
+        setError('Failed to load data.');
+      }
+    } finally { setLoading(false); }
   };
 
   useEffect(() => { fetchData(); }, []);

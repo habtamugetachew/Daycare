@@ -22,6 +22,7 @@ function validateEthPhone(value) {
 const User = require('../models/User');
 const Child = require('../models/Child');
 const Classroom = require('../models/Classroom');
+const Message = require('../models/Message');
 
 // @desc    Get all staff members
 // @route   GET /api/staff
@@ -37,24 +38,28 @@ const getStaff = async (req, res) => {
       .sort({ fullName: 1 })
       .lean();
 
-    // Attach classroom info for teachers
-    const staffWithClassroom = await Promise.all(
-      staff.map(async (s) => {
-        let classroomInfo = null;
-        if (s.role === 'teacher') {
-          classroomInfo = await Classroom.findOne({ teacher: s._id })
-            .select('name ageGroup capacity')
-            .lean();
-        }
-        return {
-          ...s,
-          phone:            s.phone            || null,
-          emergencyContact: s.emergencyContact  || { name: '', phone: '', relationship: '' },
-          organization:     s.organization      || null,
-          classroom:        classroomInfo        || null,
-        };
-      })
+    // Batch-fetch classrooms for ALL teachers in a single query (fixes N+1)
+    const teacherIds = staff.filter(s => s.role === 'teacher').map(s => s._id);
+    const classrooms = teacherIds.length > 0
+      ? await Classroom.find({ teacher: { $in: teacherIds } })
+          .select('name ageGroup capacity teacher')
+          .lean()
+      : [];
+
+    // Build a map of teacherId → classroom for O(1) lookup
+    const classroomByTeacher = new Map(
+      classrooms.map(c => [c.teacher.toString(), c])
     );
+
+    const staffWithClassroom = staff.map(s => ({
+      ...s,
+      phone:            s.phone            || null,
+      emergencyContact: s.emergencyContact  || { name: '', phone: '', relationship: '' },
+      organization:     s.organization      || null,
+      classroom:        s.role === 'teacher'
+                          ? (classroomByTeacher.get(s._id.toString()) || null)
+                          : null,
+    }));
 
     res.status(200).json({ success: true, count: staffWithClassroom.length, data: staffWithClassroom });
   } catch (error) {
@@ -73,7 +78,7 @@ const getStaffContacts = async (req, res) => {
         .populate({
           path: 'classroom',
           select: 'teacher',
-          populate: { path: 'teacher', select: 'fullName email phone role avatar' }
+          populate: { path: 'teacher', select: 'fullName email phone role avatar lastOnline' }
         })
         .lean()
         .maxTimeMS(5000);
@@ -89,7 +94,7 @@ const getStaffContacts = async (req, res) => {
         }, []);
 
       const receptionAdmins = await User.find({ role: { $in: ['admin', 'reception'] } })
-        .select('fullName email phone role avatar')
+        .select('fullName email phone role avatar lastOnline')
         .sort({ fullName: 1 })
         .lean()
         .maxTimeMS(5000);
@@ -108,7 +113,7 @@ const getStaffContacts = async (req, res) => {
       : { role: { $in: ['teacher', 'reception', 'staff', 'admin'] }, _id: { $ne: req.user._id } };
 
     const contacts = await User.find(query)
-      .select('fullName email phone role avatar')
+      .select('fullName email phone role avatar lastOnline')
       .sort({ fullName: 1 })
       .lean()
       .maxTimeMS(5000);
@@ -273,27 +278,36 @@ const getParents = async (req, res) => {
       .sort({ fullName: 1 })
       .lean();
 
-    // Get children for each parent
-    const parentsWithChildren = await Promise.all(
-      parents.map(async (parent) => {
-        const children = await Child.find({ parents: parent._id })
-          .select('firstName lastName dateOfBirth classroom status emergencyContact allergies')
+    // Batch-fetch ALL children for ALL parents in a single query (fixes N+1)
+    const parentIds = parents.map(p => p._id);
+    const allChildren = parentIds.length > 0
+      ? await Child.find({ parents: { $in: parentIds } })
+          .select('firstName lastName dateOfBirth classroom status emergencyContact allergies parents')
           .populate('classroom', 'name ageGroup')
-          .lean();
+          .lean()
+      : [];
 
-        return {
-          ...parent,
-          phone:            parent.phone            || null,
-          organization:     parent.organization      || null,
-          emergencyContact: parent.emergencyContact  || { name: '', phone: '', relationship: '' },
-          children: children.map(c => ({
-            ...c,
-            classroom: c.classroom || null,
-            emergencyContact: c.emergencyContact || { name: '', phone: '', relationship: '' },
-          })),
-        };
-      })
-    );
+    // Group children by parent ID for O(1) lookup
+    const childrenByParent = new Map();
+    allChildren.forEach(child => {
+      (child.parents || []).forEach(pid => {
+        const key = pid.toString();
+        if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+        childrenByParent.get(key).push(child);
+      });
+    });
+
+    const parentsWithChildren = parents.map(parent => ({
+      ...parent,
+      phone:            parent.phone            || null,
+      organization:     parent.organization      || null,
+      emergencyContact: parent.emergencyContact  || { name: '', phone: '', relationship: '' },
+      children: (childrenByParent.get(parent._id.toString()) || []).map(c => ({
+        ...c,
+        classroom: c.classroom || null,
+        emergencyContact: c.emergencyContact || { name: '', phone: '', relationship: '' },
+      })),
+    }));
 
     res.status(200).json({ success: true, count: parentsWithChildren.length, data: parentsWithChildren });
   } catch (error) {
@@ -369,6 +383,41 @@ const approveParent = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Parent not found' });
     }
 
+    // Notify parent + all reception users
+    try {
+      const receptionUsers = await User.find({ role: 'reception' }).select('_id');
+      const recipients = new Set([
+        parent._id.toString(),
+        ...receptionUsers.map(u => u._id.toString()),
+      ]);
+      recipients.delete(req.user._id.toString()); // exclude the admin
+
+      const broadcastId = `parent_approval_${parent._id}_${Date.now()}`;
+      const messages = Array.from(recipients).map(recipientId => ({
+        sender:      req.user._id,
+        recipient:   recipientId,
+        subject:     'Parent Verification Approved',
+        body:        `Parent account for ${parent.fullName} has been APPROVED by Admin.${note ? ` Note: ${note}` : ''}`,
+        priority:    'normal',
+        broadcastId,
+        broadcastGroup: null,
+      }));
+
+      if (messages.length > 0) {
+        const inserted = await Message.insertMany(messages);
+        const io = req?.app?.get?.('io');
+        const connectedUsers = req?.app?.get?.('connectedUsers');
+        if (io && connectedUsers) {
+          inserted.forEach(msg => {
+            const socketId = connectedUsers.get(msg.recipient.toString());
+            if (socketId) io.to(socketId).emit('newMessage', msg);
+          });
+        }
+      }
+    } catch (notifErr) {
+      console.error('approveParent notification error:', notifErr.message);
+    }
+
     res.status(200).json({ success: true, data: parent });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -391,10 +440,62 @@ const disapproveParent = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Parent not found' });
     }
 
+    // Notify parent + all reception users
+    try {
+      const receptionUsers = await User.find({ role: 'reception' }).select('_id');
+      const recipients = new Set([
+        parent._id.toString(),
+        ...receptionUsers.map(u => u._id.toString()),
+      ]);
+      recipients.delete(req.user._id.toString()); // exclude the admin
+
+      const broadcastId = `parent_approval_${parent._id}_${Date.now()}`;
+      const messages = Array.from(recipients).map(recipientId => ({
+        sender:      req.user._id,
+        recipient:   recipientId,
+        subject:     'Parent Verification Disapproved',
+        body:        `Parent account for ${parent.fullName} was DISAPPROVED by Admin. Reason: ${note || 'No reason provided.'}`,
+        priority:    'urgent',
+        broadcastId,
+        broadcastGroup: null,
+      }));
+
+      if (messages.length > 0) {
+        const inserted = await Message.insertMany(messages);
+        const io = req?.app?.get?.('io');
+        const connectedUsers = req?.app?.get?.('connectedUsers');
+        if (io && connectedUsers) {
+          inserted.forEach(msg => {
+            const socketId = connectedUsers.get(msg.recipient.toString());
+            if (socketId) io.to(socketId).emit('newMessage', msg);
+          });
+        }
+      }
+    } catch (notifErr) {
+      console.error('disapproveParent notification error:', notifErr.message);
+    }
+
     res.status(200).json({ success: true, data: parent });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-module.exports = { getStaff, getStaffMember, updateStaff, deleteStaff, getParents, assignChildToParent, getAdminStats, approveParent, disapproveParent, getStaffContacts };
+// @desc    Block or unblock a parent
+// @route   PUT /api/staff/parents/:parentId/block
+// @access  Private (admin)
+const toggleBlockParent = async (req, res) => {
+  try {
+    const parent = await User.findById(req.params.parentId).select('-password');
+    if (!parent) {
+      return res.status(404).json({ success: false, message: 'Parent not found' });
+    }
+    parent.isBlocked = !parent.isBlocked;
+    await parent.save();
+    res.status(200).json({ success: true, data: parent });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+module.exports = { getStaff, getStaffMember, updateStaff, deleteStaff, getParents, assignChildToParent, getAdminStats, approveParent, disapproveParent, getStaffContacts, toggleBlockParent };
